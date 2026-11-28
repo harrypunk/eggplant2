@@ -160,7 +160,7 @@ pub(crate) fn interrupt(context: &mut impl InterruptionContext) -> Option<Effect
 }
 
 #[cfg(test)]
-pub(crate) use super::run::{MAX_TOOL_OUTPUT, ProviderRound, RoundAction};
+pub(crate) use super::run::{MAX_TOOL_OUTPUT, ProviderRound, RoundAction, RoundTerminal};
 pub(crate) use super::run::{ProviderAgentRun, RunProgress};
 
 #[cfg(test)]
@@ -1898,6 +1898,7 @@ mod tests {
                 name: "read".to_string(),
                 arguments: r#"{"path":"main.rs"}"#.to_string(),
             }],
+            terminal: Some(RoundTerminal::Complete),
             ..ProviderRound::default()
         };
         let action = progress.prepare("read", round, Ok(()), false, &ToolRegistry::standard());
@@ -1937,8 +1938,8 @@ mod tests {
                         }]));
                     } else {
                         on_event(AgentEvent::TextDelta("done".to_string()));
-                        on_event(AgentEvent::Complete);
                     }
+                    on_event(AgentEvent::Complete);
                     Ok(())
                 })
             }

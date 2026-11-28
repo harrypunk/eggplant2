@@ -182,7 +182,9 @@ impl RunProgress {
         } = round;
         let failure = result.err().map(|error| error.0).or(match terminal {
             Some(RoundTerminal::Failed(error)) => Some(error),
-            Some(RoundTerminal::Complete) | None => None,
+            Some(RoundTerminal::Complete) => None,
+            None if cancelled => None,
+            None => Some("provider stream ended before completion".to_string()),
         });
         match (failure, cancelled, calls.is_empty()) {
             (Some(error), _, _) => RoundAction::Stop(Some(AgentEvent::Failed(error))),
@@ -509,6 +511,51 @@ mod tests {
             progress.thinking_id,
             Some(eggplant_agent::ThinkingId::new("medium2026"))
         );
+    }
+
+    #[test]
+    fn unterminated_round_fails_instead_of_completing() {
+        let action = RunProgress::default().prepare(
+            "question",
+            ProviderRound::default(),
+            Ok(()),
+            false,
+            &ToolRegistry::standard(),
+        );
+
+        match action {
+            RoundAction::Stop(Some(AgentEvent::Failed(error))) => {
+                assert_eq!(error, "provider stream ended before completion");
+            }
+            _ => panic!("unterminated provider stream must fail"),
+        }
+    }
+
+    #[test]
+    fn unterminated_round_never_executes_queued_tool_calls() {
+        let round = ProviderRound {
+            text: "partial".to_string(),
+            calls: vec![eggplant_agent::ToolCall {
+                id: "read-1".to_string(),
+                name: "read".to_string(),
+                arguments: r#"{"path":"main.rs"}"#.to_string(),
+            }],
+            terminal: None,
+        };
+
+        let action = RunProgress::default().prepare(
+            "question",
+            round,
+            Ok(()),
+            false,
+            &ToolRegistry::standard(),
+        );
+
+        assert!(matches!(
+            action,
+            RoundAction::Stop(Some(AgentEvent::Failed(error)))
+                if error == "provider stream ended before completion"
+        ));
     }
 
     #[test]
