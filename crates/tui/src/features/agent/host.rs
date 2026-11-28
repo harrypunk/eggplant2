@@ -33,6 +33,35 @@ impl CreateTextFile {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct WorkspaceTextReplacement {
+    path: PathBuf,
+    old_text: String,
+    new_text: String,
+}
+
+impl WorkspaceTextReplacement {
+    pub(crate) fn new(path: PathBuf, old_text: String, new_text: String) -> Self {
+        Self {
+            path,
+            old_text,
+            new_text,
+        }
+    }
+
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    pub(crate) fn old_text(&self) -> &str {
+        &self.old_text
+    }
+
+    pub(crate) fn new_text(&self) -> &str {
+        &self.new_text
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentEditorError(String);
 
@@ -57,6 +86,11 @@ pub trait AgentHost {
     fn replace_exact_text(
         &mut self,
         request: ExactTextReplacement<'_>,
+    ) -> Result<EditorChange, AgentEditorError>;
+
+    fn replace_workspace_text(
+        &mut self,
+        request: WorkspaceTextReplacement,
     ) -> Result<EditorChange, AgentEditorError>;
 
     fn create_text_file(

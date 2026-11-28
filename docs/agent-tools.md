@@ -102,21 +102,22 @@ Do not invoke an external `grep`/shell command or create a second regex/ignore i
 
 ## `write`
 
-The first mutation tool is narrow: replace exactly one non-overlapping old-text match in an existing open buffer with an expected revision. Old text must be non-empty and different from the replacement. Whole-file creation, delete, rename, and arbitrary patch formats are separate tools/slices. Reads of open buffers return `BufferId`, revision, and path metadata for constructing this request.
+The write tool is narrow: replace exactly one non-overlapping old-text match in an existing workspace text file. Open-buffer reads return `BufferId` and revision metadata, which the model supplies together for strict revision validation. A closed-file read has no buffer metadata, so the model omits both fields and writes by path. Old text must be non-empty and different from the replacement. Whole-file creation, delete, rename, and arbitrary patch formats are separate tools/slices.
 
 ### Inputs
 
-- Explicit `BufferId` and canonical path.
-- Expected document revision captured in the worker's owned context.
+- Workspace-relative path.
+- For an open buffer, explicit `BufferId` and expected document revision supplied together.
+- For a closed file, no buffer ID or expected revision; current content is validated through the bounded file read.
 - Exact old text.
 - Replacement text.
 
 ### Required sequence
 
-1. `ExactReplacement::prepare` validates the captured open-buffer snapshot, canonical path, expected revision, and exactly one old-text match without changing the buffer, then returns `PreparedTool::MainThread`.
+1. `ExactReplacement::prepare` validates the canonical path, exactly one old-text match in the current open-buffer or bounded disk snapshot, and any supplied open-buffer identity/revision without changing the file, then returns `PreparedTool::MainThread`.
 2. With the exclusive write as the only call in its round, the worker emits generic `MainThreadToolRequested` plus an owned provider-neutral `AgentContinuation` and exits without completing the run. It never blocks on a UI channel.
 3. On the main update path, `ToolExecutor` uses `ToolExecutionContext` to capture fresh `ToolContext` and re-prepare the call through `ToolRegistry`. This repeats current buffer identity, canonical path, expected revision, and exact-old-text validation rather than executing stale worker preparation.
-4. The prepared `MainThreadTool` calls `AgentHost::replace_exact_text`. The `Model` composition delegates to `EditorSession`, which checks save-in-flight state and applies one undoable transaction or returns an honest error without changing user text. Inactive edits use detached view state internally and do not activate the target buffer.
+4. The prepared `MainThreadTool` calls `AgentHost::replace_exact_text` for a captured open buffer or `AgentHost::replace_workspace_text` for a path target. The `Model` composition delegates to `EditorSession`; `WorkspaceEditor` prefers an existing in-memory buffer, opens a closed file when necessary, and restores the previously active buffer. Save-in-flight state and revision are checked before one undoable transaction. Inactive edits use detached view state internally.
 5. Success returns `EditorChange { buffer_id, path, revision }`. `ToolExecutor` records the result and applies the composition adapter's common after-edit effects, coordinating auto-save and language synchronization explicitly by `BufferId` rather than relying on active-document behavior.
 6. `ToolExecutor` captures fresh context and resumes the provider with the result, so subsequent reads cannot reuse pre-write text. Success means the transaction was accepted, not that persistence succeeded; save failures remain visible and never imply automatic rollback.
 

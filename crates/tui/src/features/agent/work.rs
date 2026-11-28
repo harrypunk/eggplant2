@@ -1635,6 +1635,54 @@ mod tests {
     }
 
     #[test]
+    fn read_then_write_supports_a_closed_file_and_restores_the_active_buffer() {
+        let directory = tempfile::tempdir().unwrap();
+        let target_path = directory.path().join("pyproject.toml");
+        let other_path = directory.path().join("other.txt");
+        std::fs::write(&target_path, "before").unwrap();
+        std::fs::write(&other_path, "other").unwrap();
+        let mut model = initial_model(Some(directory.path().to_path_buf())).unwrap();
+        let other = open_file(&mut model, &other_path);
+        let read = eggplant_agent::ToolCall {
+            id: "read-closed".to_string(),
+            name: "read".to_string(),
+            arguments: r#"{"path":"pyproject.toml"}"#.to_string(),
+        };
+        let write = eggplant_agent::ToolCall {
+            id: "write-closed".to_string(),
+            name: "write".to_string(),
+            arguments: serde_json::json!({
+                "path": "pyproject.toml",
+                "old_text": "before",
+                "new_text": "after",
+            })
+            .to_string(),
+        };
+        let (provider, requests) = ToolSequenceProvider::new(vec![read, write]);
+        model.agent.set_provider(Arc::new(provider));
+
+        let saves = begin_write(&mut model);
+
+        let target = model
+            .editor
+            .file_buffer_ids()
+            .into_iter()
+            .find(|buffer| model.editor.buffer_path(*buffer) == Some(target_path.as_path()))
+            .expect("workspace edit opened the target");
+        assert_eq!(saves, vec![target]);
+        assert_eq!(model.editor.active_buffer(), Some(other));
+        assert_eq!(
+            model.editor.buffer_text_snapshot(target).unwrap().text,
+            "after"
+        );
+        assert_eq!(requests.load(std::sync::atomic::Ordering::Relaxed), 3);
+        assert_eq!(
+            model.agent.session().run().unwrap().status,
+            RunStatus::Complete
+        );
+    }
+
+    #[test]
     fn cancellation_before_mutation_completion_does_not_mutate_or_resume() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("main.rs");

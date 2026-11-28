@@ -30,6 +30,12 @@ pub struct ToolContext {
     pub buffers: Vec<BufferContext>,
 }
 
+impl ToolContext {
+    pub(super) fn source_text<'a>(&'a self, path: &Path) -> Result<SourceText<'a>, String> {
+        source_text(path, self)
+    }
+}
+
 #[derive(Debug)]
 pub struct ReadTool {
     descriptor: ToolDescriptor,
@@ -102,9 +108,15 @@ impl AgentTool for GrepTool {
     }
 }
 
-struct SourceText<'a> {
+pub(super) struct SourceText<'a> {
     text: Cow<'a, str>,
     buffer: Option<&'a BufferTextSnapshot>,
+}
+
+impl SourceText<'_> {
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-use editor::{DocumentFactory, EditorChange, ExactTextReplacement};
+use editor::{BufferId, DocumentFactory, EditorChange, EditorSession, ExactTextReplacement};
 
 use crate::{
     data_object::{Model, StatusMessage},
@@ -7,7 +7,7 @@ use crate::{
 
 use super::{
     execution::ToolExecutionContext,
-    host::{AgentEditorError, AgentHost, CreateTextFile},
+    host::{AgentEditorError, AgentHost, CreateTextFile, WorkspaceTextReplacement},
     runtime::AgentRuntime,
     tools::ToolContext,
     ui_state::AgentUiState,
@@ -96,6 +96,56 @@ impl ToolExecutionContext for Model {
     }
 }
 
+struct WorkspaceEditor<'a> {
+    editor: &'a mut EditorSession,
+}
+
+impl<'a> WorkspaceEditor<'a> {
+    fn new(editor: &'a mut EditorSession) -> Self {
+        Self { editor }
+    }
+
+    fn target(&mut self, path: &std::path::Path) -> Result<BufferId, AgentEditorError> {
+        if let Some(buffer_id) = self
+            .editor
+            .file_buffer_ids()
+            .into_iter()
+            .find(|buffer| self.editor.buffer_path(*buffer) == Some(path))
+        {
+            return Ok(buffer_id);
+        }
+        let document = DocumentFactory::new()
+            .open(path)
+            .map_err(|error| AgentEditorError::new(error.to_string()))?;
+        Ok(self.editor.insert_document(document))
+    }
+
+    fn replace(
+        mut self,
+        request: WorkspaceTextReplacement,
+    ) -> Result<EditorChange, AgentEditorError> {
+        let previous = self.editor.active_buffer();
+        let buffer_id = self.target(request.path())?;
+        let expected_revision = self
+            .editor
+            .buffer_version(buffer_id)
+            .ok_or_else(|| AgentEditorError::new("workspace edit target has no revision"))?;
+        let change = self.editor.replace_exact_text(ExactTextReplacement {
+            buffer_id,
+            path: request.path(),
+            expected_revision,
+            old_text: request.old_text(),
+            new_text: request.new_text(),
+        });
+        if let Some(previous) = previous.filter(|previous| *previous != buffer_id) {
+            self.editor
+                .activate_buffer(previous)
+                .map_err(|error| AgentEditorError::new(error.to_string()))?;
+        }
+        change.map_err(|error| AgentEditorError::new(error.to_string()))
+    }
+}
+
 impl AgentHost for Model {
     fn replace_exact_text(
         &mut self,
@@ -104,6 +154,13 @@ impl AgentHost for Model {
         self.editor
             .replace_exact_text(request)
             .map_err(|error| AgentEditorError::new(error.to_string()))
+    }
+
+    fn replace_workspace_text(
+        &mut self,
+        request: WorkspaceTextReplacement,
+    ) -> Result<EditorChange, AgentEditorError> {
+        WorkspaceEditor::new(&mut self.editor).replace(request)
     }
 
     fn create_text_file(
