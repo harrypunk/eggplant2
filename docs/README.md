@@ -23,6 +23,13 @@ Start with the [project overview](../README.md), then use the focused document f
 - [Feature authoring](feature-authoring.md) — registration and testing checklist.
 - [Milestone history](milestone-history.md) — completed architecture and editing slices.
 
+## Agent
+
+- [Agent architecture](agent.md) — chat, tools, context compaction, and runtime boundaries.
+- [Agent tools](agent-tools.md) — bounded tool contracts and safe editor mutations.
+- [Agent persistence](agent-persistence.md) — sessions, compaction checkpoints, and SQLite.
+- [Headless Agent debugging](agent-debug.md) — real-provider executable and `AgentScenario` API tutorial.
+
 ## Optional addons
 
 - [VCS addon](vcs.md) — optional Git status, staging, and inline diff workflows.
