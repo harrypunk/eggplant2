@@ -1,6 +1,6 @@
 use std::{path::PathBuf, sync::Arc};
 
-use editor::{EditorChange, EditorSession};
+use editor::{BufferId, EditorChange, EditorSession};
 use eggplant_agent::{
     AgentProvider, AgentRun as RunState, CancellationToken, ChatMessage, RetryExecutor, RunId,
     ToolEvent,
@@ -123,28 +123,10 @@ impl AgentScenario {
 
     async fn drive(&mut self, run: AgentRun) -> Result<Option<AgentRun>, ScenarioError> {
         let run_id = run.run_id;
-        let mut requested = None;
-        let events = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let output = events.clone();
-        run.drive(move |event| {
-            output
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(event);
-        })
-        .await;
-        let events = Arc::try_unwrap(events)
-            .unwrap_or_else(|_| panic!("scenario event buffer is uniquely owned"))
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for event in events {
-            self.record_event(event.clone());
-            if let crate::AgentApplyOutcome::MainThreadToolRequested(call) =
-                self.runtime.apply_event(run_id, event)
-            {
-                requested = Some(call);
-            }
-        }
+        let requested = collect_events(run)
+            .await
+            .into_iter()
+            .find_map(|event| self.reduce_event(run_id, event));
         match requested {
             Some(call) => self.execute(run_id, call).await,
             None if self.runtime.session().is_running() => Err(ScenarioError(format!(
@@ -152,6 +134,18 @@ impl AgentScenario {
                 run_id.0
             ))),
             None => Ok(None),
+        }
+    }
+
+    fn reduce_event(
+        &mut self,
+        run_id: RunId,
+        event: eggplant_agent::AgentEvent,
+    ) -> Option<eggplant_agent::ToolCall> {
+        self.record_event(event.clone());
+        match self.runtime.apply_event(run_id, event) {
+            crate::AgentApplyOutcome::MainThreadToolRequested(call) => Some(call),
+            crate::AgentApplyOutcome::None => None,
         }
     }
 
@@ -220,6 +214,20 @@ impl AgentScenario {
     }
 }
 
+impl AgentScenario {
+    fn buffer_context(&self, id: BufferId) -> Option<crate::BufferContext> {
+        let path = self.editor.buffer_path(id)?.to_path_buf();
+        let snapshot = self.editor.buffer_text_snapshot(id)?;
+        path.starts_with(&self.root)
+            .then_some(crate::BufferContext {
+                buffer_id: AgentBufferId::from_raw(id.as_raw()),
+                path,
+                revision: snapshot.revision,
+                text: snapshot.text,
+            })
+    }
+}
+
 impl ToolExecutionContext for AgentScenario {
     fn runtime(&self) -> &AgentRuntime {
         &self.runtime
@@ -234,17 +242,7 @@ impl ToolExecutionContext for AgentScenario {
             .editor
             .file_buffer_ids()
             .into_iter()
-            .filter_map(|id| {
-                let path = self.editor.buffer_path(id)?.to_path_buf();
-                let snapshot = self.editor.buffer_text_snapshot(id)?;
-                path.starts_with(&self.root)
-                    .then_some(crate::BufferContext {
-                        buffer_id: AgentBufferId::from_raw(id.as_raw()),
-                        path,
-                        revision: snapshot.revision,
-                        text: snapshot.text,
-                    })
-            })
+            .filter_map(|id| self.buffer_context(id))
             .collect();
         Some(ToolContext {
             root: self.root.clone(),
@@ -271,6 +269,23 @@ impl AgentHost for AgentScenario {
     ) -> Result<AgentChange, AgentEditorError> {
         EditorHost::new(&mut self.editor).create_text_file(request)
     }
+}
+
+async fn collect_events(run: AgentRun) -> Vec<eggplant_agent::AgentEvent> {
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let output = events.clone();
+    run.drive(move |event| {
+        output
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(event);
+    })
+    .await;
+    std::mem::take(
+        &mut *events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
 }
 
 fn push_bounded<T>(values: &mut Vec<T>, value: T, limit: usize) {
