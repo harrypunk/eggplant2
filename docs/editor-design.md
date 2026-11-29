@@ -94,7 +94,7 @@ Start with the simplest map-based implementation that satisfies the invariants. 
 
 `EditorSession` owns buffer identity/lifecycle, editor mode, session-level snapshots, and save/external-reload coordination. It does not implement every motion or text operation. `active_editor()` returns an `ActiveEditor` adapter around the active Helix `Document + View` plus the session scrolloff policy. Navigation, viewport, and editing operations live in focused `active_editor/` modules and retain cursor-following invariants without exposing Helix types to the TUI.
 
-Adding a motion or editing feature should normally change only its feature module and the appropriate `ActiveEditor` capability. A session change is justified for buffer lifecycle, persistence, or session-level state—not for adding key-specific behavior. `session/tests.rs` owns the remaining lifecycle and capability integration tests.
+Adding a motion or editing feature should normally change only its feature module and the appropriate `ActiveEditor` capability. A session change is justified for buffer lifecycle, persistence, or session-level state—not for adding key-specific behavior. `session/tests.rs` owns the remaining lifecycle and capability integration tests. `lifecycle.rs` owns pure save/close decisions and close-group target selection; the TUI shell retains actual saves/closes, notifications, deferred actions, and effect scheduling.
 
 #### Extension and composition rules
 

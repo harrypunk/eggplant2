@@ -691,12 +691,13 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 15: Application shell separation
 
-**Status: active.** Executable-owned OpenAI/SeaORM composition is complete. Further slices must identify concrete consumers and changed ownership boundaries; no wholesale `Model` or effects migration is implied.
+**Status: active.** Executable-owned OpenAI/SeaORM composition and pure save/close decision policy are complete. Further slices must identify concrete consumers and changed ownership boundaries; no wholesale `Model` or effects migration is implied.
 
 **Goal:** separate remaining application-shell policy from terminal infrastructure without destabilizing the editor or introducing a generic service framework.
 
 - [ ] Extract session-selection/provider workflow policy only where a UI-neutral consumer needs it; modal state, keymaps, props, and presentation remain in TUI.
-- [ ] Separate generic application messages/effects and save/lifecycle policy from terminal input routing and effect scheduling through narrow adapters.
+- [ ] Separate generic application messages/effects from terminal input routing and effect scheduling through narrow adapters.
+- [x] Extract pure save/close decisions and close-group target selection into `editor`, leaving terminal notifications, mutation, and effect execution in TUI.
 - [x] Move concrete OpenAI/SeaORM selection to executable composition when the TUI library has a real consumer requiring infrastructure independence.
 - [ ] Preserve the intentional Elm `Model` composition root while narrowing leaf workflow interfaces; do not split or relocate `Model` as an end in itself.
 - [ ] Enforce dependency direction primarily through crate manifests and headless behavioral tests rather than brittle source-text scans.

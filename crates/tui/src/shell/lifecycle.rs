@@ -1,4 +1,4 @@
-use editor::{EditMode, SaveCompletion};
+use editor::{BufferLifecycleState, CloseDecision, CloseGroup, EditMode, SaveCompletion};
 
 use crate::{
     buffer,
@@ -125,49 +125,42 @@ fn finish_quit(model: &mut Model) -> Option<Effect> {
 }
 
 fn finish_close(model: &mut Model, id: editor::BufferId) -> Option<Effect> {
-    if model.editor.is_saving(id) {
-        return None;
-    }
-    match model.editor.is_modified(id) {
-        Some(true) => buffer::start_save(model, id),
-        Some(false) => {
-            model.deferred_action = None;
-            let path = model
-                .editor
-                .buffer_path(id)
-                .map(std::path::Path::to_path_buf);
-            match model.editor.close_buffer(id) {
-                Ok(()) => {
-                    model.status = None;
-                    path.and_then(|path| document::close_file(model, path))
-                }
-                Err(error) => {
-                    model.status = Some(StatusMessage::error(error.to_string()));
-                    None
-                }
-            }
-        }
-        None => {
+    let decision =
+        editor::decide_close_buffer(id, model.editor.is_modified(id), model.editor.is_saving(id));
+    match decision {
+        CloseDecision::Wait => None,
+        CloseDecision::Save(id) => buffer::start_save(model, id),
+        CloseDecision::Close(id) => close_now(model, id),
+        CloseDecision::Unavailable | CloseDecision::CloseBuffers(_) => {
             model.deferred_action = None;
             None
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CloseGroup {
-    Others,
-    Right,
-    All,
+fn close_now(model: &mut Model, id: editor::BufferId) -> Option<Effect> {
+    model.deferred_action = None;
+    let path = model
+        .editor
+        .buffer_path(id)
+        .map(std::path::Path::to_path_buf);
+    match model.editor.close_buffer(id) {
+        Ok(()) => {
+            model.status = None;
+            path.and_then(|path| document::close_file(model, path))
+        }
+        Err(error) => {
+            model.status = Some(StatusMessage::error(error.to_string()));
+            None
+        }
+    }
 }
 
-impl CloseGroup {
-    fn deferred(self, active: editor::BufferId) -> DeferredAction {
-        match self {
-            Self::Others => DeferredAction::CloseOthers(active),
-            Self::Right => DeferredAction::CloseRight(active),
-            Self::All => DeferredAction::CloseAll(active),
-        }
+fn deferred_action(group: CloseGroup, active: editor::BufferId) -> DeferredAction {
+    match group {
+        CloseGroup::Others => DeferredAction::CloseOthers(active),
+        CloseGroup::Right => DeferredAction::CloseRight(active),
+        CloseGroup::All => DeferredAction::CloseAll(active),
     }
 }
 
@@ -176,35 +169,18 @@ fn close_group_targets(
     active: editor::BufferId,
     group: CloseGroup,
 ) -> Vec<editor::BufferId> {
-    let Some(snapshot) = model.editor.active_snapshot() else {
-        return Vec::new();
-    };
-    match group {
-        CloseGroup::All => snapshot
-            .buffers
-            .into_iter()
-            .map(|buffer| buffer.id)
-            .collect(),
-        CloseGroup::Others => snapshot
-            .buffers
-            .into_iter()
-            .filter(|buffer| buffer.id != active)
-            .map(|buffer| buffer.id)
-            .collect(),
-        CloseGroup::Right => snapshot
-            .buffers
-            .iter()
-            .position(|buffer| buffer.id == active)
-            .map(|position| {
-                snapshot
-                    .buffers
-                    .into_iter()
-                    .skip(position + 1)
-                    .map(|buffer| buffer.id)
-                    .collect()
-            })
-            .unwrap_or_default(),
-    }
+    let buffers = model
+        .editor
+        .active_snapshot()
+        .map(|snapshot| {
+            snapshot
+                .buffers
+                .into_iter()
+                .map(|buffer| buffer.id)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    group.targets(&buffers, active)
 }
 
 fn finish_close_group(
@@ -218,16 +194,18 @@ fn finish_close_group(
         model.status = None;
         return None;
     }
-    if targets.iter().any(|&id| model.editor.is_saving(id)) {
-        return None;
-    }
-    if let Some(id) = targets
-        .iter()
-        .copied()
-        .find(|&id| model.editor.is_modified(id) == Some(true))
-    {
-        model.status = Some(StatusMessage::info("Saving before closing buffers"));
-        return buffer::start_save(model, id);
+    let decision = editor::decide_close_buffers(targets.clone(), |id| BufferLifecycleState {
+        modified: model.editor.is_modified(id) == Some(true),
+        saving: model.editor.is_saving(id),
+    });
+    match decision {
+        CloseDecision::Wait => return None,
+        CloseDecision::Save(id) => {
+            model.status = Some(StatusMessage::info("Saving before closing buffers"));
+            return buffer::start_save(model, id);
+        }
+        CloseDecision::CloseBuffers(_) => {}
+        _ => return None,
     }
 
     model.deferred_action = None;
@@ -294,7 +272,7 @@ fn request_close_group(model: &mut Model, group: CloseGroup) -> Option<Effect> {
         model.status = Some(StatusMessage::info("No file open"));
         return None;
     };
-    model.deferred_action = Some(group.deferred(active));
+    model.deferred_action = Some(deferred_action(group, active));
     finish_close_group(model, active, group)
 }
 
@@ -305,23 +283,29 @@ fn request_close(model: &mut Model) -> Option<Effect> {
         return None;
     };
 
-    if model.editor.is_modified(id) == Some(true) || model.editor.is_saving(id) {
-        model.deferred_action = Some(DeferredAction::CloseBuffer(id));
-        model.status = Some(StatusMessage::info("Saving before close"));
-        if model.editor.is_saving(id) {
-            return None;
+    let decision =
+        editor::decide_close_buffer(id, model.editor.is_modified(id), model.editor.is_saving(id));
+    match decision {
+        CloseDecision::Wait => {
+            model.deferred_action = Some(DeferredAction::CloseBuffer(id));
+            model.status = Some(StatusMessage::info("Saving before close"));
+            None
         }
-        return buffer::start_save(model, id);
-    }
-
-    model.deferred_action = None;
-    match model.editor.close_buffer(id) {
-        Ok(()) => {
-            model.status = None;
+        CloseDecision::Save(id) => {
+            model.deferred_action = Some(DeferredAction::CloseBuffer(id));
+            model.status = Some(StatusMessage::info("Saving before close"));
+            buffer::start_save(model, id)
         }
-        Err(error) => model.status = Some(StatusMessage::error(error.to_string())),
+        CloseDecision::Close(id) => {
+            model.deferred_action = None;
+            match model.editor.close_buffer(id) {
+                Ok(()) => model.status = None,
+                Err(error) => model.status = Some(StatusMessage::error(error.to_string())),
+            }
+            None
+        }
+        CloseDecision::Unavailable | CloseDecision::CloseBuffers(_) => None,
     }
-    None
 }
 
 #[cfg(test)]
