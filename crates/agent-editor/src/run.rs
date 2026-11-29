@@ -1,4 +1,4 @@
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::sync::Arc;
 
 use eggplant_agent::{
     AgentContinuation, AgentError, AgentEvent, AgentProvider, AgentRequest, CancellationToken,
@@ -25,6 +25,8 @@ pub struct AgentRun {
 pub struct RunProgress {
     pub step: usize,
     pub history: Vec<ProviderMessage>,
+    /// Number of leading messages belonging to earlier runs.
+    pub history_base: usize,
     pub tool_calls: usize,
     pub tool_output: usize,
     pub thinking_id: Option<eggplant_agent::ThinkingId>,
@@ -129,7 +131,8 @@ impl ProviderRound {
                 ),
                 AgentEvent::ToolResults(_)
                 | AgentEvent::RetryScheduled(_)
-                | AgentEvent::MainThreadToolRequested { .. } => (self, None),
+                | AgentEvent::MainThreadToolRequested { .. }
+                | AgentEvent::ContinuationReady { .. } => (self, None),
             },
         }
     }
@@ -237,6 +240,7 @@ impl RunProgress {
         let Self {
             step,
             history,
+            history_base,
             tool_calls,
             tool_output,
             thinking_id,
@@ -256,6 +260,7 @@ impl RunProgress {
                 .into_iter()
                 .chain([ProviderMessage::assistant(text, calls)])
                 .collect(),
+            history_base,
             tool_calls,
             tool_output,
             thinking_id,
@@ -266,6 +271,7 @@ impl RunProgress {
         let Self {
             step,
             history,
+            history_base,
             tool_calls,
             tool_output,
             thinking_id,
@@ -284,8 +290,31 @@ impl RunProgress {
                         .map(|result| ProviderMessage::tool(result.call_id, result.content)),
                 )
                 .collect(),
+            history_base,
             tool_calls,
             tool_output: tool_output.saturating_add(output),
+            thinking_id,
+        }
+    }
+
+    /// Replace only earlier-run history after compaction; keep this run's tool evidence intact.
+    pub fn rebase_history(self, prefix: Vec<ProviderMessage>) -> Self {
+        let Self {
+            step,
+            history,
+            history_base,
+            tool_calls,
+            tool_output,
+            thinking_id,
+        } = self;
+        let active = history.into_iter().skip(history_base);
+        let history_base = prefix.len();
+        Self {
+            step,
+            history: prefix.into_iter().chain(active).collect(),
+            history_base,
+            tool_calls,
+            tool_output,
             thinking_id,
         }
     }
@@ -296,6 +325,7 @@ impl From<RunProgress> for AgentContinuation {
         Self {
             step: progress.step,
             history: progress.history,
+            history_base: progress.history_base,
             tool_calls: progress.tool_calls,
             tool_output: progress.tool_output,
         }
@@ -307,6 +337,7 @@ impl From<AgentContinuation> for RunProgress {
         Self {
             step: continuation.step,
             history: continuation.history,
+            history_base: continuation.history_base,
             tool_calls: continuation.tool_calls,
             tool_output: continuation.tool_output,
             thinking_id: None,
@@ -323,49 +354,46 @@ impl AgentRun {
         self.drive_round(self.progress.clone(), &mut emit).await;
     }
 
-    fn drive_round<'a>(
-        &'a self,
+    async fn drive_round(
+        &self,
         progress: RunProgress,
-        emit: &'a mut (impl FnMut(AgentEvent) + Send + 'static),
-    ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-        Box::pin(async move {
-            let request = progress.request(&self.prompt, self.cancellation.clone());
-            let (result, round) = self.stream_round(request, emit).await;
-            match progress.prepare(
-                &self.prompt,
-                round,
-                result,
-                self.cancellation.is_cancelled(),
-                self.tools.as_ref(),
-            ) {
-                RoundAction::Stop(event) => event.into_iter().for_each(&mut *emit),
-                RoundAction::Tools(progress, calls) => {
-                    emit(AgentEvent::ToolCalls(calls.clone()));
-                    calls.iter().for_each(|call| {
-                        emit(AgentEvent::ToolExecutionStarted {
-                            call_id: call.id.clone(),
-                        });
+        emit: &mut (impl FnMut(AgentEvent) + Send + 'static),
+    ) {
+        let request = progress.request(&self.prompt, self.cancellation.clone());
+        let (result, round) = self.stream_round(request, emit).await;
+        match progress.prepare(
+            &self.prompt,
+            round,
+            result,
+            self.cancellation.is_cancelled(),
+            self.tools.as_ref(),
+        ) {
+            RoundAction::Stop(event) => event.into_iter().for_each(&mut *emit),
+            RoundAction::Tools(progress, calls) => {
+                emit(AgentEvent::ToolCalls(calls.clone()));
+                calls.iter().for_each(|call| {
+                    emit(AgentEvent::ToolExecutionStarted {
+                        call_id: call.id.clone(),
                     });
-                    match self.execute_calls(&calls, progress.tool_output) {
-                        ToolExecution::Results(results) => {
-                            emit(AgentEvent::ToolResults(results.clone()));
-                            match self.cancellation.is_cancelled() {
-                                true => {}
-                                false => {
-                                    self.drive_round(progress.with_results(results), emit).await;
-                                }
-                            }
-                        }
-                        ToolExecution::MainThread(call) => {
-                            emit(AgentEvent::MainThreadToolRequested {
-                                call,
-                                continuation: progress.into(),
+                });
+                match self.execute_calls(&calls, progress.tool_output) {
+                    ToolExecution::Results(results) => {
+                        emit(AgentEvent::ToolResults(results.clone()));
+                        if !self.cancellation.is_cancelled() {
+                            emit(AgentEvent::ContinuationReady {
+                                continuation: progress.with_results(results).into(),
                             });
                         }
                     }
+                    ToolExecution::MainThread(call) => {
+                        emit(AgentEvent::MainThreadToolRequested {
+                            call,
+                            continuation: progress.into(),
+                        });
+                    }
                 }
             }
-        })
+        }
     }
 
     async fn stream_attempt(

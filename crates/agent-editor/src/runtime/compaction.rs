@@ -18,12 +18,13 @@ pub struct PreparedCompaction {
     previous_summary: Option<String>,
     session_revision: u64,
     retry: Arc<RetryExecutor>,
+    cancellation: CancellationToken,
 }
 
 impl PreparedCompaction {
     pub async fn summarize(&self) -> Result<Summary, SummaryError> {
         let mut request =
-            SummaryRequest::new(self.plan.summarized.clone(), CancellationToken::default());
+            SummaryRequest::new(self.plan.summarized.clone(), self.cancellation.clone());
         request.previous_summary = self.previous_summary.clone();
         ConversationSummarizer::new(self.provider.clone(), self.retry.clone())
             .summarize(request)
@@ -37,13 +38,52 @@ impl AgentRuntime {
         reason: CompactionReason,
         settings: CompactionSettings,
     ) -> Result<Option<PreparedCompaction>, SummaryError> {
-        if self.compacting || self.session.is_running() {
+        self.prepare_compaction_for_prompt("", reason, settings)
+    }
+
+    pub fn prepare_compaction_for_prompt(
+        &mut self,
+        prompt: &str,
+        reason: CompactionReason,
+        settings: CompactionSettings,
+    ) -> Result<Option<PreparedCompaction>, SummaryError> {
+        if !matches!(self.compaction, CompactionState::Idle) || self.session.is_running() {
+            return Ok(None);
+        }
+        let turns = self.session.compacted_turns();
+        let plan = self.with_request_context(&turns, prompt, |request| {
+            eggplant_agent::plan_compaction(request, reason, settings)
+        });
+        self.prepare_plan(plan)
+    }
+
+    pub fn prepare_continuation_compaction(
+        &mut self,
+        run_id: RunId,
+        history: &[eggplant_agent::ProviderMessage],
+        settings: CompactionSettings,
+    ) -> Result<Option<PreparedCompaction>, SummaryError> {
+        if !matches!(self.compaction, CompactionState::Idle)
+            || self.session.run().map(|run| run.id) != Some(run_id)
+            || !self.session.is_running()
+        {
             return Ok(None);
         }
         let turns = self.session.compacted_turns();
         let plan = self.with_request_context(&turns, "", |request| {
-            eggplant_agent::plan_compaction(request, reason, settings)
+            eggplant_agent::plan_compaction(
+                request.with_follow_up(history),
+                CompactionReason::Threshold,
+                settings,
+            )
         });
+        self.prepare_plan(plan)
+    }
+
+    fn prepare_plan(
+        &mut self,
+        plan: Option<eggplant_agent::CompactionPlan>,
+    ) -> Result<Option<PreparedCompaction>, SummaryError> {
         let Some(plan) = plan else {
             return Ok(None);
         };
@@ -52,7 +92,10 @@ impl AgentRuntime {
                 "no provider is available for compaction",
             ))
         })?;
-        self.compacting = true;
+        let cancellation = CancellationToken::default();
+        self.compaction = CompactionState::Running {
+            cancellation: cancellation.clone(),
+        };
         let session_revision = self.advance_session_revision();
         Ok(Some(PreparedCompaction {
             plan,
@@ -63,6 +106,7 @@ impl AgentRuntime {
                 .map(|compaction| compaction.text.clone()),
             session_revision,
             retry: self.retry.clone(),
+            cancellation,
         }))
     }
 
@@ -71,7 +115,7 @@ impl AgentRuntime {
         prepared: PreparedCompaction,
         summary: Result<Summary, SummaryError>,
     ) -> Result<CompactionOutcome, SummaryError> {
-        self.compacting = false;
+        self.compaction = CompactionState::Idle;
         if !self.is_current_session_revision(prepared.session_revision) {
             return Ok(CompactionOutcome::NotRequired);
         }
@@ -79,7 +123,7 @@ impl AgentRuntime {
         if !self.session.apply_compaction(&prepared.plan, summary.text) {
             return Ok(CompactionOutcome::NotRequired);
         }
-        self.last_context = None;
+        self.last_context = Some(self.context_projection());
         Ok(CompactionOutcome::Applied(
             self.session
                 .compaction()
@@ -125,8 +169,18 @@ impl AgentRuntime {
             .map_err(|error| SummaryError::Storage(error.to_string()))
     }
 
+    pub fn cancel_compaction(&self) -> bool {
+        match &self.compaction {
+            CompactionState::Running { cancellation } => {
+                cancellation.cancel();
+                true
+            }
+            CompactionState::Idle => false,
+        }
+    }
+
     pub fn is_compacting(&self) -> bool {
-        self.compacting
+        matches!(self.compaction, CompactionState::Running { .. })
     }
 }
 

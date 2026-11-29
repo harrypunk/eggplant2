@@ -74,6 +74,12 @@ impl AgentRunState {
     }
 }
 
+#[derive(Debug)]
+enum CompactionState {
+    Idle,
+    Running { cancellation: CancellationToken },
+}
+
 /// Runtime state and lifecycle operations independent of Agent presentation.
 #[derive(Debug)]
 pub struct AgentRuntime {
@@ -88,7 +94,7 @@ pub struct AgentRuntime {
     session_created_at: Option<i64>,
     session_title: Option<String>,
     session_revision: u64,
-    compacting: bool,
+    compaction: CompactionState,
     provider_name: String,
     model: Option<String>,
     thinking_id: Option<ThinkingId>,
@@ -109,7 +115,7 @@ impl Default for AgentRuntime {
             session_created_at: None,
             session_title: None,
             session_revision: 0,
-            compacting: false,
+            compaction: CompactionState::Idle,
             provider_name: "fake".to_string(),
             model: None,
             thinking_id: None,
@@ -141,6 +147,7 @@ impl RetryWaiter for ImmediateWaiter {
 pub enum AgentApplyOutcome {
     None,
     MainThreadToolRequested(ToolCall),
+    ContinuationRequested,
 }
 
 /// Runtime outcome emitted after a session run starts.
@@ -304,6 +311,15 @@ impl AgentRuntime {
                     false => AgentApplyOutcome::None,
                 }
             }
+            AgentEvent::ContinuationReady { continuation } => {
+                match self.run.as_ref().is_some_and(|run| run.matches(run_id)) {
+                    true => {
+                        self.suspend(run_id, continuation);
+                        AgentApplyOutcome::ContinuationRequested
+                    }
+                    false => AgentApplyOutcome::None,
+                }
+            }
             AgentEvent::Failed(error) => {
                 self.session.fail(run_id, error);
                 AgentApplyOutcome::None
@@ -446,6 +462,10 @@ impl AgentRuntime {
 
     pub fn session_store(&self) -> Option<Arc<dyn SessionStore>> {
         self.store.clone()
+    }
+
+    pub fn compaction_store(&self) -> Option<Arc<dyn CompactionStore>> {
+        self.compaction_store.clone()
     }
 
     pub fn storage_error(&self) -> Option<&str> {

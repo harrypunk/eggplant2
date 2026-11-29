@@ -17,6 +17,10 @@ pub enum AgentEvent {
         call: ToolCall,
         continuation: AgentContinuation,
     },
+    /// Immediate tools finished; the owner must resume or compact before the next provider round.
+    ContinuationReady {
+        continuation: AgentContinuation,
+    },
     Complete,
     Failed(String),
 }

@@ -111,6 +111,7 @@ fn suspend(runtime: &mut AgentRuntime, call: &ToolCall) -> RunId {
             continuation: AgentContinuation {
                 step: 1,
                 history: Vec::new(),
+                history_base: 0,
                 tool_calls: 1,
                 tool_output: 0,
             },

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::manager::effect::Effect;
+use eggplant_agent::RunId;
 use eggplant_agent_editor::AgentToolRuntime;
 
 use super::{
@@ -44,6 +45,7 @@ enum Submission {
 enum SubmissionRejection {
     EmptyPrompt,
     AlreadyRunning,
+    Compacting,
     MissingProject,
     MissingProvider,
     Command(String),
@@ -54,6 +56,7 @@ impl SubmissionRejection {
         match self {
             Self::EmptyPrompt => "Enter a prompt".to_string(),
             Self::AlreadyRunning => "Agent is already running".to_string(),
+            Self::Compacting => "Compaction in progress; wait for it to finish".to_string(),
             Self::MissingProject => "Open a project to use the agent".to_string(),
             Self::MissingProvider => {
                 "No model available; use /provider or Space a i to log in".to_string()
@@ -63,8 +66,9 @@ impl SubmissionRejection {
     }
 }
 
-struct AcceptedSubmission {
-    prompt: String,
+#[derive(Clone)]
+pub(crate) struct AcceptedSubmission {
+    pub(crate) prompt: String,
 }
 
 impl Submission {
@@ -96,6 +100,9 @@ fn rejection(context: &impl SubmissionContext, prompt: &str) -> Option<Submissio
     if context.runtime().session().is_running() {
         return Some(SubmissionRejection::AlreadyRunning);
     }
+    if context.runtime().is_compacting() {
+        return Some(SubmissionRejection::Compacting);
+    }
     if !context.project_available() {
         return Some(SubmissionRejection::MissingProject);
     }
@@ -114,11 +121,15 @@ pub(crate) fn submit(context: &mut impl SubmissionContext) -> Option<Effect> {
     }
 }
 
-fn start_run(context: &mut impl SubmissionContext, accepted: AcceptedSubmission) -> Option<Effect> {
+pub(crate) fn start_run(
+    context: &mut impl SubmissionContext,
+    accepted: AcceptedSubmission,
+) -> Option<Effect> {
     let surface = context.submission_surface()?;
     let thinking_id = context.runtime().thinking_id();
     let projection = context.runtime().context_projection_for(&accepted.prompt);
     let history = projection.history.clone();
+    let history_base = history.len();
     let editor_context = context.ui().context().cloned();
     let started = context.runtime_mut().begin(
         accepted.prompt.clone(),
@@ -142,11 +153,41 @@ fn start_run(context: &mut impl SubmissionContext, accepted: AcceptedSubmission)
         context: context.tool_context()?,
         progress: RunProgress {
             history,
+            history_base,
             thinking_id,
             ..RunProgress::default()
         },
         retry: context.runtime().retry_executor(),
     }))
+}
+
+pub(crate) fn resume_run(
+    context: &mut impl SubmissionContext,
+    run_id: RunId,
+    continuation: eggplant_agent::AgentContinuation,
+) -> Result<ProviderAgentRun, String> {
+    let provider = context
+        .runtime()
+        .provider()
+        .ok_or_else(|| "agent provider is no longer available".to_string())?;
+    let tool_context = context
+        .tool_context()
+        .ok_or_else(|| "agent tool context is unavailable".to_string())?;
+    let cancellation = context.runtime_mut().begin_cancellation();
+    let thinking_id = context.runtime().thinking_id();
+    Ok(ProviderAgentRun {
+        run_id,
+        prompt: String::new(),
+        cancellation,
+        provider,
+        tools: context.tools(),
+        context: tool_context,
+        progress: RunProgress {
+            thinking_id,
+            ..RunProgress::from(continuation)
+        },
+        retry: context.runtime().retry_executor(),
+    })
 }
 
 fn execute_prompt_command(
@@ -158,6 +199,10 @@ fn execute_prompt_command(
 }
 
 pub(crate) fn interrupt(context: &mut impl InterruptionContext) -> Option<Effect> {
+    if context.runtime().is_compacting() {
+        context.runtime().cancel_compaction();
+        return None;
+    }
     context.runtime().cancel_active();
     context.runtime_mut().session_mut().cancel();
     context.runtime_mut().clear_suspension();
@@ -203,6 +248,19 @@ mod tests {
             panic!("expected agent effect");
         };
         manager.update(model, request.perform())
+    }
+
+    fn perform_to_completion(manager: &MessageManager, model: &mut Model, effect: Effect) {
+        let mut next = Some(effect);
+        let mut remaining = 16;
+        while let Some(effect) = next {
+            assert!(
+                remaining > 0,
+                "agent effects did not reach a terminal state"
+            );
+            remaining -= 1;
+            next = perform(manager, model, effect);
+        }
     }
 
     #[derive(Debug)]
@@ -1386,7 +1444,7 @@ mod tests {
         open(&mut model);
         model.agent.set_prompt("read main.rs");
         let effect = submit(&mut model).unwrap();
-        perform(&manager, &mut model, effect);
+        perform_to_completion(&manager, &mut model, effect);
 
         assert_eq!(
             model.agent.session().run().unwrap().status,
@@ -1460,7 +1518,7 @@ mod tests {
         model.agent.set_prompt("read then create");
         let effect = submit(&mut model).unwrap();
 
-        perform(&manager, &mut model, effect);
+        perform_to_completion(&manager, &mut model, effect);
 
         assert_eq!(
             model.agent.session().run().unwrap().status,
@@ -2168,7 +2226,7 @@ mod tests {
         open(&mut model);
         model.agent.set_prompt("repeat read");
         let effect = submit(&mut model).unwrap();
-        perform(&manager, &mut model, effect);
+        perform_to_completion(&manager, &mut model, effect);
 
         assert_eq!(
             model.agent.session().run().unwrap().status,

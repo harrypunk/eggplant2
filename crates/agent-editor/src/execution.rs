@@ -26,7 +26,7 @@ pub struct ToolExecutionOutcome {
 pub enum ToolExecutionResult {
     /// The run/call is stale, already completed, or cancelled; execute nothing.
     Ignored,
-    Completed(ToolExecutionOutcome),
+    Completed(Box<ToolExecutionOutcome>),
     Failed {
         change: Option<EditorChange>,
     },
@@ -84,7 +84,7 @@ impl<'a, C: ToolExecutionContext> ToolExecutor<'a, C> {
             return ToolExecutionResult::Ignored;
         }
         match self.execute_pending() {
-            Ok(outcome) => ToolExecutionResult::Completed(outcome),
+            Ok(outcome) => ToolExecutionResult::Completed(Box::new(outcome)),
             Err(failure) => {
                 self.context
                     .runtime_mut()

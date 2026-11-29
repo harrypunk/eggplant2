@@ -165,7 +165,9 @@ impl SummaryAttempt {
             AgentEvent::Failed(error) => {
                 self.failed = Some(SummaryError::Provider(AgentError::provider(error)));
             }
-            AgentEvent::ToolCalls(_) | AgentEvent::MainThreadToolRequested { .. } => {
+            AgentEvent::ToolCalls(_)
+            | AgentEvent::MainThreadToolRequested { .. }
+            | AgentEvent::ContinuationReady { .. } => {
                 self.failed = Some(SummaryError::ToolCall);
             }
             AgentEvent::ThinkingDelta(_)

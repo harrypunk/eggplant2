@@ -53,6 +53,26 @@ impl AgentProvider for SummaryProvider {
     }
 }
 
+#[derive(Debug, Default)]
+struct RecordingSummaryProvider {
+    prompts: Mutex<Vec<String>>,
+}
+
+impl AgentProvider for RecordingSummaryProvider {
+    fn stream<'a>(
+        &'a self,
+        request: eggplant_agent::AgentRequest,
+        mut on_event: AgentEventSink<'a>,
+    ) -> AgentStreamFuture<'a> {
+        Box::pin(async move {
+            self.prompts.lock().unwrap().push(request.prompt);
+            on_event(AgentEvent::TextDelta("summary".to_string()));
+            on_event(AgentEvent::Complete);
+            Ok(())
+        })
+    }
+}
+
 fn runtime(provider: SummaryProvider) -> AgentRuntime {
     let mut runtime = AgentRuntime::default();
     runtime.set_provider(Arc::new(provider));
@@ -71,6 +91,50 @@ fn settings() -> CompactionSettings {
         reserve_tokens: 0,
         keep_recent_tokens: 4,
     }
+}
+
+#[test]
+fn prepared_compaction_keeps_running_state_until_completion() {
+    let mut runtime = runtime(SummaryProvider { fail: false });
+    add_turn(&mut runtime, "first");
+    add_turn(&mut runtime, "second");
+
+    let prepared = runtime
+        .prepare_compaction(CompactionReason::Manual, settings())
+        .unwrap()
+        .unwrap();
+    assert!(runtime.is_compacting());
+    drop(prepared);
+    assert!(runtime.is_compacting());
+}
+
+#[tokio::test]
+async fn repeated_compaction_supplies_the_previous_summary_and_preserves_raw_turns() {
+    let provider = Arc::new(RecordingSummaryProvider::default());
+    let mut runtime = AgentRuntime::default();
+    runtime.set_provider(provider.clone());
+    add_turn(&mut runtime, "first");
+    add_turn(&mut runtime, "second");
+    runtime
+        .compact(CompactionReason::Manual, settings(), 0)
+        .await
+        .unwrap();
+    add_turn(&mut runtime, "third");
+
+    runtime
+        .compact(CompactionReason::Manual, settings(), 1)
+        .await
+        .unwrap();
+
+    assert_eq!(runtime.session().messages().len(), 6);
+    let prompts = provider.prompts.lock().unwrap();
+    assert_eq!(prompts.len(), 2);
+    assert!(prompts[1].contains("<previous-summary>\nsummary\n</previous-summary>"));
+    assert!(prompts[1].contains("[User]: second"));
+    assert!(!prompts[1].contains("[User]: first"));
+    let history = runtime.provider_history();
+    assert!(history[0].content.contains("summary"));
+    assert!(history.iter().any(|message| message.content == "third"));
 }
 
 #[tokio::test]
@@ -92,6 +156,7 @@ async fn compaction_projects_summary_and_retained_history_without_deleting_raw_t
     assert!(history[0].content.contains("summary"));
     assert!(history.iter().any(|message| message.content == "second"));
     assert!(!history.iter().any(|message| message.content == "first"));
+    assert!(runtime.last_context_projection().is_some());
 
     let snapshot = SessionSnapshot {
         id: runtime.session().id().clone(),

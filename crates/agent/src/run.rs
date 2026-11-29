@@ -69,6 +69,7 @@ pub struct AgentRun {
 pub struct AgentContinuation {
     pub step: usize,
     pub history: Vec<ProviderMessage>,
+    pub history_base: usize,
     pub tool_calls: usize,
     pub tool_output: usize,
 }

@@ -51,6 +51,11 @@ pub struct AgentScenario {
     warnings: Vec<String>,
 }
 
+enum ScenarioAction {
+    Tool(eggplant_agent::ToolCall),
+    Continue,
+}
+
 impl AgentScenario {
     pub fn new(root: PathBuf) -> Result<Self, ScenarioError> {
         let root =
@@ -98,6 +103,7 @@ impl AgentScenario {
     ) -> Result<AgentRun, ScenarioError> {
         self.runtime.set_provider(provider.clone());
         let projection = self.runtime.context_projection_for(&prompt);
+        let history_base = projection.history.len();
         let started = self
             .runtime
             .begin(prompt.clone(), None, 0)
@@ -114,6 +120,7 @@ impl AgentScenario {
                 .ok_or_else(|| ScenarioError("scenario tool context is unavailable".to_string()))?,
             progress: RunProgress {
                 history: projection.history,
+                history_base,
                 thinking_id: self.runtime.thinking_id(),
                 ..RunProgress::default()
             },
@@ -128,7 +135,8 @@ impl AgentScenario {
             .into_iter()
             .find_map(|event| self.reduce_event(run_id, event));
         match requested {
-            Some(call) => self.execute(run_id, call).await,
+            Some(ScenarioAction::Tool(call)) => self.execute(run_id, call).await,
+            Some(ScenarioAction::Continue) => self.resume(run_id),
             None if self.runtime.session().is_running() => Err(ScenarioError(format!(
                 "run {} stalled without a tool handoff or terminal event",
                 run_id.0
@@ -141,12 +149,42 @@ impl AgentScenario {
         &mut self,
         run_id: RunId,
         event: eggplant_agent::AgentEvent,
-    ) -> Option<eggplant_agent::ToolCall> {
+    ) -> Option<ScenarioAction> {
         self.record_event(event.clone());
         match self.runtime.apply_event(run_id, event) {
-            crate::AgentApplyOutcome::MainThreadToolRequested(call) => Some(call),
+            crate::AgentApplyOutcome::MainThreadToolRequested(call) => {
+                Some(ScenarioAction::Tool(call))
+            }
+            crate::AgentApplyOutcome::ContinuationRequested => Some(ScenarioAction::Continue),
             crate::AgentApplyOutcome::None => None,
         }
+    }
+
+    fn resume(&mut self, run_id: RunId) -> Result<Option<AgentRun>, ScenarioError> {
+        let continuation = self
+            .runtime
+            .take_suspension(run_id)
+            .ok_or_else(|| ScenarioError("scenario continuation is unavailable".to_string()))?;
+        let provider = self
+            .runtime
+            .provider()
+            .ok_or_else(|| ScenarioError("scenario provider is unavailable".to_string()))?;
+        let thinking_id = self.runtime.thinking_id();
+        Ok(Some(AgentRun {
+            run_id,
+            prompt: String::new(),
+            cancellation: self.cancellation.clone(),
+            provider,
+            tools: self.tools.clone(),
+            context: self
+                .tool_context()
+                .ok_or_else(|| ScenarioError("scenario tool context is unavailable".to_string()))?,
+            progress: RunProgress {
+                thinking_id,
+                ..RunProgress::from(continuation)
+            },
+            retry: self.runtime.retry_executor(),
+        }))
     }
 
     async fn execute(

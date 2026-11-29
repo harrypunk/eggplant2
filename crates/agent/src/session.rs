@@ -284,7 +284,7 @@ impl AgentSession {
     }
 
     pub fn apply_compaction(&mut self, plan: &CompactionPlan, summary: String) -> bool {
-        if self.is_running() || self.run.as_ref().map(|run| run.id) != plan.latest_run {
+        if self.answered_turns().last().map(|turn| turn.run_id) != plan.latest_run {
             return false;
         }
         self.compaction = Some(CompactionSummary::new(plan, summary));
