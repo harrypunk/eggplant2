@@ -1,6 +1,15 @@
 use std::path::PathBuf;
 
-use editor::BufferTextSnapshot;
+use editor::{BufferId, BufferTextSnapshot};
+
+/// Point-in-time editor input captured when a run begins.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditorContext {
+    pub buffer: BufferId,
+    pub path: PathBuf,
+    pub revision: i32,
+    pub line: usize,
+}
 
 /// Owned snapshot of one open workspace buffer available to agent tools.
 #[derive(Debug, Clone)]

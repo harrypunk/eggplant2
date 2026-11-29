@@ -66,6 +66,7 @@ version = "2.0.0"
 dependencies = [
  "editor",
  "eggplant-agent",
+ "eggplant-agent-storage",
  "serde",
  "serde_json",
  "tempfile",

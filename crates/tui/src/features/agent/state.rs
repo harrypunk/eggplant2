@@ -6,6 +6,7 @@ use eggplant_agent_storage::SessionStore;
 use super::{
     AgentDialogState, AgentInputMode, EditorContext, FileReferenceView, PromptCommandMovement,
     PromptCommandState,
+    registry::ToolRegistry,
     runtime::AgentRuntime,
     sessions::SessionSelectorState,
     surface::AgentSurface,
@@ -23,10 +24,21 @@ use crate::{
 /// Compatibility façade for the interactive Agent feature.
 ///
 /// Runtime behavior lives in [`AgentRuntime`]; interactive state lives in [`AgentUiState`].
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct AgentState {
     runtime: AgentRuntime,
     ui: AgentUiState,
+    tools: Arc<ToolRegistry>,
+}
+
+impl Default for AgentState {
+    fn default() -> Self {
+        Self {
+            runtime: AgentRuntime::default(),
+            ui: AgentUiState::default(),
+            tools: Arc::new(ToolRegistry::standard()),
+        }
+    }
 }
 
 impl AgentState {
@@ -36,6 +48,18 @@ impl AgentState {
 
     pub fn runtime_mut(&mut self) -> &mut AgentRuntime {
         &mut self.runtime
+    }
+
+    pub(crate) fn tools(&self) -> Arc<ToolRegistry> {
+        self.tools.clone()
+    }
+
+    pub(crate) fn tool_descriptors(&self) -> Vec<eggplant_agent::ToolDescriptor> {
+        self.tools.descriptors()
+    }
+
+    pub(crate) fn set_tool_registry(&mut self, tools: Arc<ToolRegistry>) {
+        self.tools = tools;
     }
 
     pub(crate) fn ui(&self) -> &AgentUiState {

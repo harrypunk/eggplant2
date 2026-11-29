@@ -1,10 +1,16 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
-use eggplant_agent::{CancellationToken, RetryWaitFuture, RetryWaitOutcome, RetryWaiter};
+use eggplant_agent::{
+    CancellationToken, RetryExecutor, RetryPolicy, RetryWaitFuture, RetryWaitOutcome, RetryWaiter,
+};
 
 /// Tokio timer adapter for the provider-neutral retry executor.
 #[derive(Debug)]
 pub(super) struct TokioRetryWaiter;
+
+pub(crate) fn retry_executor(policy: RetryPolicy) -> Arc<RetryExecutor> {
+    Arc::new(RetryExecutor::new(policy, Arc::new(TokioRetryWaiter)))
+}
 
 impl RetryWaiter for TokioRetryWaiter {
     fn wait(&self, delay: Duration, cancellation: CancellationToken) -> RetryWaitFuture<'_> {

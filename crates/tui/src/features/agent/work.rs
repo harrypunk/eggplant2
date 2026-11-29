@@ -1,4 +1,7 @@
+use std::sync::Arc;
+
 use crate::manager::effect::Effect;
+use app::agent::AgentToolRuntime;
 
 use super::{
     runtime::AgentRuntime,
@@ -16,6 +19,7 @@ pub(crate) trait SubmissionContext {
     fn submission_surface(&self) -> Option<AgentSurface>;
     fn project_available(&self) -> bool;
     fn tool_context(&self) -> Option<ToolContext>;
+    fn tools(&self) -> Arc<dyn AgentToolRuntime>;
     fn execute_prompt_command(
         &mut self,
         invocation: super::PromptCommandInvocation,
@@ -134,7 +138,7 @@ fn start_run(context: &mut impl SubmissionContext, accepted: AcceptedSubmission)
         prompt: accepted.prompt,
         cancellation,
         provider,
-        tools: context.runtime().tools(),
+        tools: context.tools(),
         context: context.tool_context()?,
         progress: RunProgress {
             history,
@@ -273,6 +277,10 @@ mod tests {
 
         fn tool_context(&self) -> Option<ToolContext> {
             Some(ToolContext::default())
+        }
+
+        fn tools(&self) -> Arc<dyn AgentToolRuntime> {
+            Arc::new(ToolRegistry::standard())
         }
 
         fn execute_prompt_command(

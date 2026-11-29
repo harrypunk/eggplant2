@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use editor::{BufferId, DocumentFactory, EditorChange, EditorSession, ExactTextReplacement};
 
 use crate::{
@@ -41,6 +43,10 @@ impl SubmissionContext for Model {
 
     fn tool_context(&self) -> Option<ToolContext> {
         super::context::tool_context(self)
+    }
+
+    fn tools(&self) -> Arc<dyn app::agent::AgentToolRuntime> {
+        self.agent.tools()
     }
 
     fn execute_prompt_command(

@@ -20,15 +20,17 @@ use crate::{
 /// Configure agent persistence and the statically selected provider before terminal startup.
 pub async fn configure(config: &Config, model: &mut Model) -> color_eyre::Result<()> {
     let runtime = model.agent.runtime_mut();
-    runtime.set_retry_policy(RetryPolicy::default());
-    runtime.set_tool_registry(Arc::new(ToolRegistry::standard()));
+    runtime.set_retry_executor(crate::agent::retry_executor(RetryPolicy::default()));
+    model
+        .agent
+        .set_tool_registry(Arc::new(ToolRegistry::standard()));
     model.openai_factory = Some(Arc::new(OpenAiFactory::new(
         config.features.agent.context_window,
-        model.agent.runtime().tool_descriptors(),
+        model.agent.tool_descriptors(),
     )));
     configure_store(config, model).await?;
     restore_latest_workspace_session(model).await;
-    if let Some(provider) = agent_provider(config, model.agent.runtime().tool_descriptors())? {
+    if let Some(provider) = agent_provider(config, model.agent.tool_descriptors())? {
         let model_id = config
             .features
             .agent

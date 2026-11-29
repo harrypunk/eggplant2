@@ -27,6 +27,7 @@ mod ui_state;
 mod work;
 mod write;
 
+pub use app::agent::EditorContext;
 pub(crate) use commands::handle_input;
 pub use commands::{commands, general_action_subscriptions, handle_general_action};
 pub(crate) use dialog::{resume_overlay, suspend_for_overlay};
@@ -42,6 +43,7 @@ pub use prompt_command::{
 };
 pub(crate) use prompt_command::{PromptCommandMovement, PromptCommandState, execute, submission};
 pub use references::{FileReferenceStatus, FileReferenceView};
+pub(crate) use retry::retry_executor;
 pub use runtime::{AgentApplyOutcome, AgentRuntime, RunStarted, SessionReset, SessionRestored};
 pub use sessions::{SessionSelectorNotice, SessionSelectorPage, SessionSelectorState};
 pub use state::AgentState;
@@ -107,12 +109,3 @@ use crate::{
     data_object::Context,
     manager::keymap_contribution::{ContextKeymap, KeymapCapability},
 };
-use editor::BufferId;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EditorContext {
-    pub buffer: BufferId,
-    pub path: std::path::PathBuf,
-    pub revision: i32,
-    pub line: usize,
-}
