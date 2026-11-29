@@ -15,6 +15,10 @@ pub(crate) fn request_body<'a>(
     thinking: &'a dyn ThinkingRequestPolicy,
     tools: &'a [ToolDescriptor],
 ) -> Request<'a> {
+    let tools = match request.allow_tools {
+        true => tools,
+        false => &[],
+    };
     Request {
         model,
         messages: messages(request, tools),

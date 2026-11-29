@@ -12,6 +12,7 @@ mod run;
 mod runtime;
 mod scenario;
 mod storage;
+mod summarize;
 mod tools;
 mod write;
 
@@ -36,6 +37,7 @@ pub use scenario::{AgentScenario, ScenarioError, ScenarioReport};
 pub use storage::{
     Finalization, FinalizationError, LoadedSession, finalized_run, load_session, load_session_page,
 };
+pub use summarize::{ConversationSummarizer, Summary, SummaryError, SummaryRequest};
 pub use tools::{
     AgentToolRuntime, ImmediateTool, MAX_ARGUMENT_BYTES, MAX_FILE_BYTES, SourceText,
     ToolPreparation, ToolRoundError, bound_result, display_path, error, parse_arguments, resolve,

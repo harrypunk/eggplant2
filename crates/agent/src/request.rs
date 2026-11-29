@@ -20,6 +20,8 @@ pub struct AgentRequest {
     /// Prior turns for a new prompt, or complete history for a follow-up.
     pub history: Vec<ProviderMessage>,
     pub cancellation: CancellationToken,
+    /// Whether provider tool declarations are allowed for this request.
+    pub allow_tools: bool,
     /// Provider-specific reasoning option; absent preserves the provider default.
     pub thinking_id: Option<ThinkingId>,
 }
@@ -32,6 +34,7 @@ impl AgentRequest {
             history: Vec::new(),
             cancellation,
             thinking_id: None,
+            allow_tools: true,
         }
     }
 
@@ -42,6 +45,7 @@ impl AgentRequest {
             history,
             cancellation,
             thinking_id: None,
+            allow_tools: true,
         }
     }
 
@@ -52,6 +56,16 @@ impl AgentRequest {
 
     pub fn with_thinking_id(mut self, id: ThinkingId) -> Self {
         self.thinking_id = Some(id);
+        self
+    }
+
+    pub fn without_tools(mut self) -> Self {
+        self.allow_tools = false;
+        self
+    }
+
+    pub fn with_instructions(mut self, instructions: String) -> Self {
+        self.instructions = instructions;
         self
     }
 }

@@ -706,7 +706,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 16: Context compaction
 
-**Status: active.** Pure trigger/cut-point planning is implemented; runtime triggers, summarization, persistence, and UI remain separate slices.
+**Status: active.** Pure trigger/cut-point planning and provider-neutral summarization are implemented; runtime triggers, persistence, and UI remain separate slices.
 
 **Goal:** keep long coding sessions within the active model's capacity while preserving raw history, recent work, tool-call integrity, cancellation, and honest failure behavior.
 
@@ -721,9 +721,11 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 #### M16.2 — Provider-neutral summarization
 
-- [ ] Add a narrow summarization capability using the existing provider boundary, with tools disabled, bounded serialized input/output, cancellation, and the existing structured retry policy.
+**Status: capability complete; session integration pending.**
+
+- [x] Add a narrow summarization capability using the existing provider boundary, with tools disabled, bounded serialized input/output, cancellation, and the existing structured retry policy.
 - [ ] Summarize only finalized history selected by the cut policy. Preserve current user intent, confirmed file changes, failures, and relevant tool evidence without inventing effects.
-- [ ] Support iterative summaries by supplying the previous summary when compacting again.
+- [x] Support iterative summaries by supplying the previous summary when compacting again.
 - [ ] On summarization failure/cancellation, retain the original projection and do not retry the user prompt or replay mutations automatically. Report failure honestly in both Agent surfaces.
 
 #### M16.3 — Durable summary and restore

@@ -661,6 +661,15 @@ mod tests {
         let instructions = body["messages"][0]["content"].as_str().unwrap();
         assert!(instructions.contains("Available tools:\n- custom: Custom capability"));
         assert!(instructions.contains("Tool guidelines:\n- Use custom deliberately"));
+
+        let disabled = request_json("model", &request.clone().without_tools(), &policy, &tools);
+        assert_eq!(disabled["tools"].as_array().unwrap().len(), 0);
+        assert!(
+            !disabled["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Available tools:")
+        );
         assert_eq!(
             body["tools"][0]["function"]["parameters"]["additionalProperties"],
             false
