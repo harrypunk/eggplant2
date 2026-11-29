@@ -1,5 +1,7 @@
 use std::{
     ffi::OsStr,
+    fs::{self, OpenOptions},
+    io,
     path::{Component, Path, PathBuf},
 };
 
@@ -60,6 +62,57 @@ pub fn parse_relative_path(input: &str) -> Result<PathBuf, String> {
         return Err("Enter a workspace-relative path".to_string());
     }
     Ok(relative)
+}
+
+/// Create a parsed target without overwriting or following a parent outside the workspace.
+pub fn create_target(root: &Path, target: &CreateTarget) -> io::Result<PathBuf> {
+    let root = fs::canonicalize(root)?;
+    let parent = target
+        .relative()
+        .parent()
+        .unwrap_or(Path::new(""))
+        .iter()
+        .try_fold(root.clone(), |parent, name| {
+            ensure_parent_directory(parent.join(name), &root)
+        })?;
+    let name = target.relative().file_name().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a file or directory name is required",
+        )
+    })?;
+    let path = parent.join(name);
+    if target.is_directory() {
+        fs::create_dir(&path)?;
+    } else {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+    }
+    fs::canonicalize(path)
+}
+
+fn ensure_parent_directory(path: PathBuf, root: &Path) -> io::Result<PathBuf> {
+    match fs::create_dir(&path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+    let path = fs::canonicalize(path)?;
+    if !path.starts_with(root) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "the parent directory is outside the workspace",
+        ));
+    }
+    if !path.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotADirectory,
+            "the parent path is not a directory",
+        ));
+    }
+    Ok(path)
 }
 
 /// Traverse the fixed workspace with the shared ignore policy.

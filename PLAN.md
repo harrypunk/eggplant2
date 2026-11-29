@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10, M11.1/M11.2, M12, M13, and M14 are complete; M15 executable composition is active; M16 defines compaction and M17 defines a minimal headless test/debug consumer
+Current baseline: M10–M15 are complete; M16 defines compaction; M17 headless host/runner is implemented with broader scenario coverage in review
 
 ## Purpose
 
@@ -691,16 +691,16 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 15: Application shell separation
 
-**Status: active.** Executable-owned OpenAI/SeaORM composition and pure save/close decision policy are complete. Further slices must identify concrete consumers and changed ownership boundaries; no wholesale `Model` or effects migration is implied.
+**Status: complete.** The headless scenario consumer established the remaining boundaries without a wholesale migration: executable-owned infrastructure, pure save/close policy, neutral provider/session runtime, narrow existing effect adapters, and an unchanged Elm `Model` root.
 
 **Goal:** separate remaining application-shell policy from terminal infrastructure without destabilizing the editor or introducing a generic service framework.
 
-- [ ] Extract session-selection/provider workflow policy only where a UI-neutral consumer needs it; modal state, keymaps, props, and presentation remain in TUI.
-- [ ] Separate generic application messages/effects from terminal input routing and effect scheduling through narrow adapters.
+- [x] Extract session-selection/provider workflow policy only where a UI-neutral consumer needs it; modal state, keymaps, props, and presentation remain in TUI.
+- [x] Preserve existing `FeatureEffect`/`Completion` adapters as the terminal scheduling boundary; headless scenarios drive `AgentRun`/`ToolExecutor` directly instead of relocating generic abstractions.
 - [x] Extract pure save/close decisions and close-group target selection into `editor`, leaving terminal notifications, mutation, and effect execution in TUI.
 - [x] Move concrete OpenAI/SeaORM selection to executable composition when the TUI library has a real consumer requiring infrastructure independence.
-- [ ] Preserve the intentional Elm `Model` composition root while narrowing leaf workflow interfaces; do not split or relocate `Model` as an end in itself.
-- [ ] Enforce dependency direction primarily through crate manifests and headless behavioral tests rather than brittle source-text scans.
+- [x] Preserve the intentional Elm `Model` composition root while narrowing leaf workflow interfaces; do not split or relocate `Model` as an end in itself.
+- [x] Enforce dependency direction primarily through crate manifests and headless behavioral tests rather than brittle source-text scans.
 
 **M15 review rule:** each slice must identify a real consumer and a changed ownership boundary. Moving files or adding service abstractions without either is out of scope.
 
@@ -735,22 +735,22 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 17: Headless agent test and debug harness
 
-**Status: planned.** The agent core is UI-neutral, but current live verification requires terminal automation followed by SQLite inference. Add the smallest supported headless consumer for development and characterization, not a general-purpose SDK or second application loop.
+**Status: M17.1 complete; M17.2 in review.** Headless creation/cancellation scenarios and a real-provider `agent-debug` smoke pass. Broader scripted failure/mutation coverage remains before the milestone closes.
 
 **Goal:** run real provider/tool scenarios against a disposable workspace through the same `AgentRun`, `ToolExecutor`, and editor-host boundaries, receiving explicit outcomes without Ratatui, tmux, or database inspection.
 
 #### M17.1 — Reusable headless editor host
 
-- [ ] Implement the existing `AgentHost` and `ToolExecutionContext` ports with an owned `EditorSession` and workspace root, using neutral requests/snapshots and preserving revision, no-overwrite, cancellation, and save checks.
-- [ ] Move only genuinely shared editor-host behavior out of the TUI adapter; keep focus, keymaps, presentation, notifications, and terminal effects in TUI.
-- [ ] Return an owned diagnostic report containing run status, ordered messages/events, tool results, confirmed changes, and bounded errors. Do not expose Helix, terminal, provider credentials, or backend-specific storage types.
+- [x] Implement the existing `AgentHost` and `ToolExecutionContext` ports with an owned `EditorSession` and workspace root, using neutral requests/snapshots and preserving revision, no-overwrite, cancellation, and save checks.
+- [x] Move only genuinely shared editor-host behavior out of the TUI adapter; keep focus, keymaps, presentation, notifications, and terminal effects in TUI.
+- [x] Return an owned diagnostic report containing run status, ordered messages/events, tool results, confirmed changes, and bounded errors. Do not expose Helix, terminal, provider credentials, or backend-specific storage types.
 
 #### M17.2 — Scriptable scenario runner
 
-- [ ] Provide an in-repository headless runner that accepts workspace, prompt, injected provider, optional fake/scripted provider behavior, and cancellation policy, then drives provider ↔ tool continuations to an explicit terminal state.
-- [ ] Add a minimal executable/debug entry point for real-provider smoke tests using environment-based credentials and sanitized bounded output; do not require the interactive provider-login workflow or copy secrets into logs.
+- [x] Provide an in-repository headless runner that accepts workspace, prompt, injected provider, optional fake/scripted provider behavior, and cancellation policy, then drives provider ↔ tool continuations to an explicit terminal state.
+- [x] Add a minimal executable/debug entry point for real-provider smoke tests using environment-based credentials and sanitized bounded output; do not require the interactive provider-login workflow or copy secrets into logs.
 - [ ] Cover fresh-workspace creation, existing-file exact/full edits, empty files, consecutive mutations, provider retry/failure, cancellation, and stale events. A failing or non-executing scenario must produce nonzero status and a clear diagnostic rather than a false success.
-- [ ] Keep this harness available for unit/integration tests and local debugging; do not make network smoke tests mandatory for workspace builds.
+- [x] Keep this harness available for unit/integration tests and local debugging; do not make network smoke tests mandatory for workspace builds.
 
 **M17 exit criteria:** a developer can reproduce an agent edit failure entirely through a headless command/test and inspect actual events and file effects without tmux or SQLite guesses. The harness reuses production execution boundaries and introduces no universal service framework, stable plugin ABI, or terminal-specific shortcuts. Its concrete consumer may justify individual M15 adapter moves, but not a wholesale shell rewrite.
 

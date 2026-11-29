@@ -2,6 +2,7 @@
 
 mod context;
 mod create;
+mod editor_host;
 mod execution;
 mod grep;
 mod host;
@@ -9,12 +10,14 @@ mod read;
 mod registry;
 mod run;
 mod runtime;
+mod scenario;
 mod storage;
 mod tools;
 mod write;
 
 pub use context::{AgentBufferId, BufferContext, EditorContext, ToolContext};
 pub use create::FileCreation;
+pub use editor_host::EditorHost;
 pub use execution::{
     ToolExecutionContext, ToolExecutionOutcome, ToolExecutionResult, ToolExecutor,
 };
@@ -29,6 +32,7 @@ pub use registry::{
 };
 pub use run::{AgentRun, MAX_TOOL_OUTPUT, ProviderRound, RoundAction, RoundTerminal, RunProgress};
 pub use runtime::{AgentApplyOutcome, AgentRuntime, RunStarted, SessionReset, SessionRestored};
+pub use scenario::{AgentScenario, ScenarioError, ScenarioReport};
 pub use storage::{
     Finalization, FinalizationError, LoadedSession, finalized_run, load_session, load_session_page,
 };

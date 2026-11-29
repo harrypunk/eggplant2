@@ -1,6 +1,5 @@
 use std::{
-    fs::{self, OpenOptions},
-    io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -29,31 +28,7 @@ pub(crate) enum FileKind {
 }
 
 pub(crate) fn create(root: &Path, target: &CreateTarget) -> io::Result<PathBuf> {
-    let root = fs::canonicalize(root)?;
-    let parent = target
-        .relative()
-        .parent()
-        .unwrap_or(Path::new(""))
-        .iter()
-        .try_fold(root.clone(), |parent, name| {
-            ensure_parent_directory(parent.join(name), &root)
-        })?;
-    let name = target.relative().file_name().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "a file or directory name is required",
-        )
-    })?;
-    let path = parent.join(name);
-    if target.is_directory() {
-        fs::create_dir(&path)?;
-    } else {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
-    }
-    fs::canonicalize(path)
+    app::workspace::create_target(root, target)
 }
 
 fn ensure_parent_directory(path: PathBuf, root: &Path) -> io::Result<PathBuf> {

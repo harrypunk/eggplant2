@@ -461,6 +461,13 @@ impl AgentRuntime {
         self.session_revision
     }
 
+    pub fn cancellation_token(&self) -> CancellationToken {
+        self.run
+            .as_ref()
+            .map(|run| run.cancellation())
+            .unwrap_or_default()
+    }
+
     pub fn begin_cancellation(&mut self) -> CancellationToken {
         self.run
             .as_ref()
