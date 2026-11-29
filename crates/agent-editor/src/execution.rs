@@ -16,10 +16,39 @@ pub trait ToolExecutionContext {
     fn host(&mut self) -> &mut dyn AgentHost;
 }
 
-/// Owned result of one main-thread handoff, before frontend-specific effects.
+/// Owned successful handoff, before frontend-specific effects.
 pub struct ToolExecutionOutcome {
     pub change: Option<EditorChange>,
     pub resume: AgentRun,
+}
+
+/// Explicit terminal state for every accepted main-thread handoff.
+pub enum ToolExecutionResult {
+    /// The run/call is stale, already completed, or cancelled; execute nothing.
+    Ignored,
+    Completed(ToolExecutionOutcome),
+    Failed {
+        change: Option<EditorChange>,
+    },
+}
+
+struct ToolExecutionFailure {
+    message: String,
+    change: Option<EditorChange>,
+}
+
+impl ToolExecutionFailure {
+    fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            change: None,
+        }
+    }
+
+    fn after_edit(mut self, change: Option<EditorChange>) -> Self {
+        self.change = change;
+        self
+    }
 }
 
 /// Coordinates fresh main-thread execution and provider continuation without UI dependencies.
@@ -45,22 +74,48 @@ impl<'a, C: ToolExecutionContext> ToolExecutor<'a, C> {
         }
     }
 
-    pub fn execute(self) -> Option<ToolExecutionOutcome> {
-        let Self {
-            context,
-            registry,
-            run_id,
-            call,
-        } = self;
-        registry.validate_round(std::slice::from_ref(&call)).ok()?;
-        context
+    pub fn execute(mut self) -> ToolExecutionResult {
+        if !self
+            .context
             .runtime()
             .session()
-            .tool_call_is_pending(run_id, &call.id)
-            .then_some(())?;
-        let provider = context.runtime().provider()?;
-        let continuation = context.runtime_mut().take_suspension(run_id)?;
-        let snapshot = context.tool_context()?;
+            .tool_call_is_pending(self.run_id, &self.call.id)
+        {
+            return ToolExecutionResult::Ignored;
+        }
+        match self.execute_pending() {
+            Ok(outcome) => ToolExecutionResult::Completed(outcome),
+            Err(failure) => {
+                self.context
+                    .runtime_mut()
+                    .session_mut()
+                    .fail(self.run_id, failure.message);
+                ToolExecutionResult::Failed {
+                    change: failure.change,
+                }
+            }
+        }
+    }
+
+    fn execute_pending(&mut self) -> Result<ToolExecutionOutcome, ToolExecutionFailure> {
+        let context = &mut *self.context;
+        let registry = self.registry.clone();
+        let run_id = self.run_id;
+        let call = self.call.clone();
+        registry
+            .validate_round(std::slice::from_ref(&call))
+            .map_err(ToolExecutionFailure::new)?;
+        let provider = context
+            .runtime()
+            .provider()
+            .ok_or_else(|| ToolExecutionFailure::new("agent provider is no longer available"))?;
+        let continuation = context
+            .runtime_mut()
+            .take_suspension(run_id)
+            .ok_or_else(|| ToolExecutionFailure::new("agent tool continuation is unavailable"))?;
+        let snapshot = context
+            .tool_context()
+            .ok_or_else(|| ToolExecutionFailure::new("agent tool context is unavailable"))?;
         let outcome = match registry.prepare(&call, &snapshot) {
             PreparedTool::Immediate(result) => crate::ToolOutcome::immediate(result),
             PreparedTool::MainThread(operation) => operation.execute(context.host()),
@@ -69,14 +124,22 @@ impl<'a, C: ToolExecutionContext> ToolExecutor<'a, C> {
             outcome.result,
             MAX_TOOL_OUTPUT.saturating_sub(continuation.tool_output),
         );
-        let fresh_context = context.tool_context()?;
+        let fresh_context = match context.tool_context() {
+            Some(context) => context,
+            None => {
+                return Err(ToolExecutionFailure::new(
+                    "fresh tool context is unavailable after tool execution",
+                )
+                .after_edit(outcome.change));
+            }
+        };
         context
             .runtime_mut()
             .session_mut()
             .complete_tool_call(run_id, result.clone());
         let cancellation = context.runtime_mut().begin_cancellation();
         let thinking_id = context.runtime().thinking_id();
-        Some(ToolExecutionOutcome {
+        Ok(ToolExecutionOutcome {
             change: outcome.change,
             resume: AgentRun {
                 run_id,
@@ -94,3 +157,6 @@ impl<'a, C: ToolExecutionContext> ToolExecutor<'a, C> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

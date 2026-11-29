@@ -15,7 +15,9 @@ mod write;
 
 pub use context::{BufferContext, EditorContext, ToolContext};
 pub use create::FileCreation;
-pub use execution::{ToolExecutionContext, ToolExecutionOutcome, ToolExecutor};
+pub use execution::{
+    ToolExecutionContext, ToolExecutionOutcome, ToolExecutionResult, ToolExecutor,
+};
 pub use grep::{GrepTool, MAX_GREP_MATCHES};
 pub use host::{AgentEditorError, AgentHost, CreateTextFile, WorkspaceTextReplacement};
 pub use read::ReadTool;

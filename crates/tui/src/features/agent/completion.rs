@@ -1,4 +1,4 @@
-use eggplant_agent_editor::{ToolExecutionOutcome, ToolExecutor};
+use eggplant_agent_editor::{ToolExecutionOutcome, ToolExecutionResult, ToolExecutor};
 
 use super::{run::AgentCompletion, runtime::AgentApplyOutcome};
 use crate::{
@@ -17,13 +17,19 @@ impl Completion for AgentCompletion {
             }
         });
         let execution =
-            execution.and_then(|call| ToolExecutor::new(model, tools, run_id, call).execute());
-        let execution = execution.and_then(|outcome| {
-            let ToolExecutionOutcome { change, resume } = outcome;
-            Effect::combine(
-                change.and_then(|change| super::adapter::after_edit(model, change)),
-                Some(Effect::feature(resume)),
-            )
+            execution.map(|call| ToolExecutor::new(model, tools, run_id, call).execute());
+        let execution = execution.and_then(|result| match result {
+            ToolExecutionResult::Ignored => None,
+            ToolExecutionResult::Completed(outcome) => {
+                let ToolExecutionOutcome { change, resume } = outcome;
+                Effect::combine(
+                    change.and_then(|change| super::adapter::after_edit(model, change)),
+                    Some(Effect::feature(resume)),
+                )
+            }
+            ToolExecutionResult::Failed { change } => {
+                change.and_then(|change| super::adapter::after_edit(model, change))
+            }
         });
         Effect::combine(execution, super::storage::persist_finalized(model))
     }
