@@ -17,12 +17,20 @@ impl AgentModelNotice {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AgentActivity {
+    #[default]
+    Ready,
+    Compacting,
+}
+
 #[derive(Clone, Default)]
 pub struct AgentFooterProps<'a> {
     pub provider: &'a str,
     pub model: Option<&'a str>,
     pub context_window: Option<u64>,
     pub projection: Option<&'a ContextProjection>,
+    pub activity: AgentActivity,
 }
 
 impl<'a> AgentFooterProps<'a> {
@@ -32,11 +40,17 @@ impl<'a> AgentFooterProps<'a> {
             model,
             context_window,
             projection: None,
+            activity: AgentActivity::Ready,
         }
     }
 
     pub fn with_projection(mut self, projection: Option<&'a ContextProjection>) -> Self {
         self.projection = projection;
+        self
+    }
+
+    pub fn with_activity(mut self, activity: AgentActivity) -> Self {
+        self.activity = activity;
         self
     }
 }

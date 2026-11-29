@@ -56,6 +56,10 @@ impl SubmissionContext for Model {
         super::execute(self, &invocation)
     }
 
+    fn compact_submission(&mut self, accepted: &super::work::AcceptedSubmission) -> Option<Effect> {
+        super::compaction::prepare_submission(self, accepted.clone())
+    }
+
     fn notify(&mut self, message: String) -> Option<Effect> {
         notify(self, message)
     }

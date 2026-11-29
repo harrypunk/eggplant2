@@ -1,6 +1,6 @@
 use eggplant_agent::{RetrySchedule, RunStatus};
 
-use super::props::AgentViewProps;
+use super::props::{AgentActivity, AgentViewProps};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RunStatusPresentation {
@@ -14,9 +14,10 @@ pub(super) fn status_text(
     presentation: RunStatusPresentation,
     idle: &str,
 ) -> String {
-    // Priority: model availability, storage warning, retry, run state, then idle.
+    // Priority: model availability, storage warning, compaction, retry, run state, then idle.
     model_status(props)
         .or_else(|| storage_status(props))
+        .or_else(|| compaction_status(props))
         .or_else(|| retry_status(props))
         .or_else(|| run_status(props, presentation))
         .unwrap_or_else(|| idle.to_string())
@@ -30,6 +31,13 @@ fn storage_status(props: &AgentViewProps<'_>) -> Option<String> {
     props
         .storage_error
         .map(|error| format!("Storage warning: {error}"))
+}
+
+fn compaction_status(props: &AgentViewProps<'_>) -> Option<String> {
+    match props.footer.activity {
+        AgentActivity::Compacting => Some("Compacting context".to_string()),
+        AgentActivity::Ready => None,
+    }
 }
 
 fn retry_status(props: &AgentViewProps<'_>) -> Option<String> {
@@ -103,6 +111,27 @@ mod tests {
         assert_eq!(
             status_text(&props, RunStatusPresentation::Summary, "Ready"),
             "Retrying 1/3 in 2.0s"
+        );
+    }
+
+    #[test]
+    fn compacting_activity_is_visible_before_idle_status() {
+        let session = AgentSession::default();
+        let prompt = TextInput::new("");
+        let theme = Theme::default();
+        let props = AgentViewProps {
+            session: &session,
+            prompt: AgentPromptProps::new(&prompt),
+            navigation: SurfaceNavigation::default(),
+            storage_error: None,
+            model_notice: None,
+            footer: AgentFooterProps::default().with_activity(AgentActivity::Compacting),
+            styles: theme.ui(),
+        };
+
+        assert_eq!(
+            status_text(&props, RunStatusPresentation::Summary, "Ready"),
+            "Compacting context"
         );
     }
 }

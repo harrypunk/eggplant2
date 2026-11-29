@@ -25,6 +25,9 @@ pub(crate) trait SubmissionContext {
         &mut self,
         invocation: super::PromptCommandInvocation,
     ) -> Option<Effect>;
+    fn compact_submission(&mut self, _accepted: &AcceptedSubmission) -> Option<Effect> {
+        None
+    }
     fn notify(&mut self, message: String) -> Option<Effect>;
 }
 
@@ -117,7 +120,9 @@ pub(crate) fn submit(context: &mut impl SubmissionContext) -> Option<Effect> {
         Submission::Inactive => None,
         Submission::Command(command) => execute_prompt_command(context, command),
         Submission::Rejected(rejection) => context.notify(rejection.message()),
-        Submission::Accepted(accepted) => start_run(context, accepted),
+        Submission::Accepted(accepted) => context
+            .compact_submission(&accepted)
+            .or_else(|| start_run(context, accepted)),
     }
 }
 

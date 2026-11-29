@@ -22,19 +22,7 @@ impl Completion for AgentCompletion {
             }
         });
         let execution = match requested {
-            Some(Requested::Continue) => model
-                .agent
-                .runtime_mut()
-                .take_suspension(run_id)
-                .and_then(|continuation| {
-                    match super::work::resume_run(model, run_id, continuation) {
-                        Ok(run) => Some(Effect::feature(run)),
-                        Err(error) => {
-                            model.agent.runtime_mut().session_mut().fail(run_id, error);
-                            None
-                        }
-                    }
-                }),
+            Some(Requested::Continue) => super::compaction::continue_suspended(model, run_id),
             Some(Requested::Tool(call)) => {
                 let result = ToolExecutor::new(model, tools, run_id, call).execute();
                 match result {
@@ -43,7 +31,7 @@ impl Completion for AgentCompletion {
                         let ToolExecutionOutcome { change, resume } = *outcome;
                         Effect::combine(
                             change.and_then(|change| super::adapter::after_edit(model, change)),
-                            Some(Effect::feature(resume)),
+                            super::compaction::continue_run(model, resume),
                         )
                     }
                     ToolExecutionResult::Failed { change } => {

@@ -2,9 +2,9 @@ use ratatui::{Frame, layout::Rect};
 
 use crate::{
     component::agent::{
-        AgentDialog, AgentFooterProps, AgentHelp, AgentModelNotice, AgentPanel, AgentPanelProps,
-        AgentPromptProps, AgentReferenceProps, AgentSessionSelector, AgentThinkingSelector,
-        AgentViewProps, ViewportMetrics,
+        AgentActivity, AgentDialog, AgentFooterProps, AgentHelp, AgentModelNotice, AgentPanel,
+        AgentPanelProps, AgentPromptProps, AgentReferenceProps, AgentSessionSelector,
+        AgentThinkingSelector, AgentViewProps, ViewportMetrics,
     },
     data_object::{Context, FocusState, FocusTarget, Model},
     ui::{OverlayContribution, OverlayKind, OverlayPlacement, UiRegistry},
@@ -61,7 +61,11 @@ fn view_props(model: &Model, surface: AgentSurface) -> AgentViewProps<'_> {
                 .provider()
                 .and_then(|provider| provider.context_window()),
         )
-        .with_projection(model.agent.runtime().last_context_projection()),
+        .with_projection(model.agent.runtime().last_context_projection())
+        .with_activity(match model.agent.runtime().is_compacting() {
+            true => AgentActivity::Compacting,
+            false => AgentActivity::Ready,
+        }),
         styles: model.theme.ui(),
     }
 }
@@ -287,19 +291,22 @@ mod tests {
             crate::agent::PanelAction::EnterInsert,
         ));
         model.agent.set_prompt("/p");
-        let provider = Some(vec![crate::agent::resolve("/provider").unwrap()]);
-        assert_eq!(view_commands(&model, AgentSurface::Panel), provider);
+        let expected = Some(vec![
+            crate::agent::resolve("/provider").unwrap(),
+            crate::agent::resolve("/compact").unwrap(),
+        ]);
+        assert_eq!(view_commands(&model, AgentSurface::Panel), expected);
         assert_eq!(view_commands(&model, AgentSurface::Dialog), None);
 
         model
             .agent
             .dispatch(crate::agent::AgentUiAction::OpenDialog { context: None });
         assert!(model.modal.open(Context::AgentChatDialog));
-        assert_eq!(view_commands(&model, AgentSurface::Dialog), provider);
+        assert_eq!(view_commands(&model, AgentSurface::Dialog), expected);
         assert_eq!(view_commands(&model, AgentSurface::Panel), None);
 
         model.modal.close(Context::AgentChatDialog);
-        assert_eq!(view_commands(&model, AgentSurface::Panel), provider);
+        assert_eq!(view_commands(&model, AgentSurface::Panel), expected);
         assert_eq!(view_commands(&model, AgentSurface::Dialog), None);
 
         model.agent.dispatch(crate::agent::AgentUiAction::Panel(

@@ -1,5 +1,6 @@
 mod adapter;
 mod commands;
+mod compaction;
 mod completion;
 mod context;
 #[cfg(test)]
@@ -30,6 +31,7 @@ mod write;
 
 pub(crate) use commands::handle_input;
 pub use commands::{commands, general_action_subscriptions, handle_general_action};
+pub(crate) use compaction::compact;
 pub(crate) use dialog::{resume_overlay, suspend_for_overlay};
 pub use eggplant_agent_editor::EditorContext;
 pub(crate) use panel::{close_panel_input, focus_panel_input};
@@ -48,7 +50,7 @@ pub use retry::retry_executor;
 pub use runtime::{AgentApplyOutcome, AgentRuntime, RunStarted, SessionReset, SessionRestored};
 pub use sessions::{SessionSelectorNotice, SessionSelectorPage, SessionSelectorState};
 pub use state::AgentState;
-pub use storage::{LoadedSession, load_session};
+pub use storage::{LoadedSession, load_session, load_session_with_compactions};
 pub use thinking_level::ThinkingSelectorState;
 pub use ui::register_ui;
 pub(crate) use ui::render_panel;

@@ -13,7 +13,7 @@ use crate::{
 use eggplant_agent::{AgentRun, MessageRole, SessionSnapshot};
 #[cfg(test)]
 use eggplant_agent_editor::{AgentRuntime, FinalizationError, load_session_page};
-pub use eggplant_agent_editor::{LoadedSession, load_session};
+pub use eggplant_agent_editor::{LoadedSession, load_session, load_session_with_compactions};
 
 pub fn persist_finalized(model: &mut Model) -> Option<Effect> {
     let store = model.agent.runtime().session_store()?;

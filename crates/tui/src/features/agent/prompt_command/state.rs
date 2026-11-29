@@ -64,7 +64,7 @@ mod tests {
         assert_eq!(catalog::shared().filter("/"), Some(catalog::catalog()));
         assert_eq!(
             catalog::shared().filter("/p"),
-            Some(vec![command("/provider")])
+            Some(vec![command("/provider"), command("/compact")])
         );
         assert_eq!(
             catalog::shared().filter("/PRO"),
@@ -113,6 +113,7 @@ mod tests {
                 command("/sessions"),
             ),
             (PromptCommandMovement::Next, "/restore", command("/restore")),
+            (PromptCommandMovement::Next, "/compact", command("/compact")),
             (PromptCommandMovement::Next, "/new", command("/new")),
             (PromptCommandMovement::Next, "/logout", command("/logout")),
             (

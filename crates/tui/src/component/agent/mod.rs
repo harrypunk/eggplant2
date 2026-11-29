@@ -22,7 +22,7 @@ pub use model_selector::ModelSelector;
 pub use navigation::{PageScrollState, PanelNavigation, SurfaceNavigation, ViewportMetrics};
 pub use panel::{AgentPanel, AgentPanelProps};
 pub use prompt::{AgentPromptProps, AgentPromptView};
-pub use props::{AgentFooterProps, AgentModelNotice, AgentViewProps};
+pub use props::{AgentActivity, AgentFooterProps, AgentModelNotice, AgentViewProps};
 pub use provider_login::ProviderLogin;
 pub use reference_menu::AgentReferenceProps;
 pub use session_selector::AgentSessionSelector;

@@ -214,6 +214,15 @@ impl Default for PromptCommandCatalog {
             }),
             PromptCommandDefinition::new(
                 PromptCommand::new(
+                    "compact-context",
+                    "/compact",
+                    "Compact context",
+                    "Summarize older conversation while retaining recent work",
+                ),
+                |model, _| crate::agent::compact(model),
+            ),
+            PromptCommandDefinition::new(
+                PromptCommand::new(
                     "new-session",
                     "/new",
                     "New session",
