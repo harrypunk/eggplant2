@@ -1,8 +1,118 @@
-use std::{future::Future, pin::Pin, sync::Arc};
+mod coverage;
+
+use std::{
+    collections::VecDeque,
+    future::Future,
+    pin::Pin,
+    sync::{Arc, Mutex},
+};
 
 use eggplant_agent::{AgentError, AgentEvent, AgentProvider, AgentRequest, RunStatus, ToolCall};
 
 use super::*;
+
+#[derive(Debug)]
+struct Script {
+    events: Vec<AgentEvent>,
+    result: Result<(), AgentError>,
+}
+
+impl Script {
+    fn events(events: Vec<AgentEvent>) -> Self {
+        Self {
+            events,
+            result: Ok(()),
+        }
+    }
+
+    fn failure(events: Vec<AgentEvent>, error: AgentError) -> Self {
+        Self {
+            events,
+            result: Err(error),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct ScriptedProvider {
+    scripts: Mutex<VecDeque<Script>>,
+}
+
+impl ScriptedProvider {
+    fn new(scripts: Vec<Script>) -> Self {
+        Self {
+            scripts: Mutex::new(scripts.into()),
+        }
+    }
+}
+
+impl AgentProvider for ScriptedProvider {
+    fn stream<'a>(
+        &'a self,
+        _request: AgentRequest,
+        mut on_event: Box<dyn FnMut(AgentEvent) + Send + 'a>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), AgentError>> + Send + 'a>> {
+        Box::pin(async move {
+            let script = self
+                .scripts
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("scenario exhausted its provider script");
+            script.events.into_iter().for_each(&mut on_event);
+            script.result
+        })
+    }
+}
+
+fn tool(name: &str, arguments: serde_json::Value) -> AgentEvent {
+    AgentEvent::ToolCalls(vec![ToolCall {
+        id: format!("{name}-1"),
+        name: name.to_string(),
+        arguments: arguments.to_string(),
+    }])
+}
+
+fn script(events: Vec<AgentEvent>) -> Script {
+    Script::events(events)
+}
+
+fn final_answer() -> Script {
+    script(vec![
+        AgentEvent::TextDelta("done".to_string()),
+        AgentEvent::Complete,
+    ])
+}
+
+async fn run_script(root: PathBuf, scripts: Vec<Script>) -> Result<ScenarioReport, ScenarioError> {
+    AgentScenario::new(root)?
+        .run("scripted task", Arc::new(ScriptedProvider::new(scripts)))
+        .await
+}
+
+#[derive(Debug)]
+struct ImmediateRetryWaiter;
+
+impl eggplant_agent::RetryWaiter for ImmediateRetryWaiter {
+    fn wait(
+        &self,
+        _delay: std::time::Duration,
+        _cancellation: CancellationToken,
+    ) -> eggplant_agent::RetryWaitFuture<'_> {
+        Box::pin(async { eggplant_agent::RetryWaitOutcome::Elapsed })
+    }
+}
+
+fn enable_immediate_retry(scenario: &mut AgentScenario) {
+    scenario.set_retry_executor(Arc::new(eggplant_agent::RetryExecutor::new(
+        eggplant_agent::RetryPolicy {
+            base_delay: std::time::Duration::ZERO,
+            max_delay: std::time::Duration::ZERO,
+            ..eggplant_agent::RetryPolicy::default()
+        },
+        Arc::new(ImmediateRetryWaiter),
+    )));
+}
 
 #[derive(Debug)]
 struct CreateProvider {

@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10–M15 are complete; M16 defines compaction; M17 headless host/runner is implemented with broader scenario coverage in review
+Current baseline: M10–M15 and M17 are complete; M16 defines the next context-compaction phase
 
 ## Purpose
 
@@ -735,7 +735,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 17: Headless agent test and debug harness
 
-**Status: M17.1 complete; M17.2 in review.** Headless creation/cancellation scenarios and a real-provider `agent-debug` smoke pass. Broader scripted failure/mutation coverage remains before the milestone closes.
+**Status: complete.** Headless host/runner, real-provider debugging, and scripted lifecycle coverage are implemented without terminal or backend coupling.
 
 **Goal:** run real provider/tool scenarios against a disposable workspace through the same `AgentRun`, `ToolExecutor`, and editor-host boundaries, receiving explicit outcomes without Ratatui, tmux, or database inspection.
 
@@ -749,7 +749,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 - [x] Provide an in-repository headless runner that accepts workspace, prompt, injected provider, optional fake/scripted provider behavior, and cancellation policy, then drives provider ↔ tool continuations to an explicit terminal state.
 - [x] Add a minimal executable/debug entry point for real-provider smoke tests using environment-based credentials and sanitized bounded output; do not require the interactive provider-login workflow or copy secrets into logs.
-- [ ] Cover fresh-workspace creation, existing-file exact/full edits, empty files, consecutive mutations, provider retry/failure, cancellation, and stale events. A failing or non-executing scenario must produce nonzero status and a clear diagnostic rather than a false success.
+- [x] Cover fresh-workspace creation, existing-file exact/full edits, empty files, consecutive mutations, provider retry/failure, cancellation, and stale events. A failing or non-executing scenario must produce nonzero status and a clear diagnostic rather than a false success.
 - [x] Keep this harness available for unit/integration tests and local debugging; do not make network smoke tests mandatory for workspace builds.
 
 **M17 exit criteria:** a developer can reproduce an agent edit failure entirely through a headless command/test and inspect actual events and file effects without tmux or SQLite guesses. The harness reuses production execution boundaries and introduces no universal service framework, stable plugin ABI, or terminal-specific shortcuts. Its concrete consumer may justify individual M15 adapter moves, but not a wholesale shell rewrite.
