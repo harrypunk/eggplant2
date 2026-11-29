@@ -5,8 +5,8 @@ use eggplant_agent::{
     SessionSnapshot, ToolEvent,
 };
 use eggplant_agent_storage::{
-    FinalizedRun, MAX_PAGE_LIMIT, MessageRecord, RunRecord, SessionRecord, SessionStore,
-    StorageError, ToolCallRecord, TranscriptQuery,
+    CompactionStore, FinalizedRun, MAX_PAGE_LIMIT, MessageRecord, RunRecord, SessionRecord,
+    SessionStore, StorageError, ToolCallRecord, TranscriptQuery,
 };
 use futures_util::{TryStreamExt, stream};
 
@@ -158,6 +158,23 @@ pub async fn load_session(
     cancellation: CancellationToken,
 ) -> Result<LoadedSession, StorageError> {
     load_session_page(store, session_id, cancellation, MAX_PAGE_LIMIT).await
+}
+
+/// Compose transcript loading with an optional compaction checkpoint reader.
+pub async fn load_session_with_compactions(
+    store: &dyn SessionStore,
+    compactions: Option<&dyn CompactionStore>,
+    session_id: SessionId,
+    cancellation: CancellationToken,
+) -> Result<LoadedSession, StorageError> {
+    let mut loaded = load_session(store, session_id.clone(), cancellation.clone()).await?;
+    if let Some(compactions) = compactions {
+        loaded.snapshot.compaction = compactions
+            .latest_compaction(session_id, cancellation)
+            .await?
+            .map(|record| record.summary);
+    }
+    Ok(loaded)
 }
 
 /// Page-sized loader used by deterministic pagination tests.

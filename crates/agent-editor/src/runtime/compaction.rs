@@ -1,4 +1,5 @@
 use eggplant_agent::{AgentError, CompactionReason, CompactionSettings, CompactionSummary};
+use eggplant_agent_storage::CompactionRecord;
 
 use super::*;
 use crate::{ConversationSummarizer, SummaryError, SummaryRequest};
@@ -14,6 +15,7 @@ impl AgentRuntime {
         &mut self,
         reason: CompactionReason,
         settings: CompactionSettings,
+        now: i64,
     ) -> Result<CompactionOutcome, SummaryError> {
         if self.compacting || self.session.is_running() {
             return Ok(CompactionOutcome::NotRequired);
@@ -51,6 +53,20 @@ impl AgentRuntime {
             return Ok(CompactionOutcome::NotRequired);
         }
         self.last_context = None;
+        if let Some(store) = self.compaction_store.clone() {
+            let compaction = self
+                .session
+                .compaction()
+                .expect("compaction was just applied")
+                .clone();
+            store
+                .put_compaction(
+                    CompactionRecord::new(self.session.id().clone(), now, compaction),
+                    CancellationToken::default(),
+                )
+                .await
+                .map_err(|error| SummaryError::Storage(error.to_string()))?;
+        }
         Ok(CompactionOutcome::Applied(
             self.session
                 .compaction()

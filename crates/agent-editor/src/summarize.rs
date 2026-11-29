@@ -47,6 +47,7 @@ pub enum SummaryError {
     IncompleteStream,
     InputLimit,
     OutputLimit,
+    Storage(String),
 }
 
 impl std::fmt::Display for SummaryError {
@@ -61,6 +62,7 @@ impl std::fmt::Display for SummaryError {
             }
             Self::InputLimit => formatter.write_str("summarization input exceeds the byte limit"),
             Self::OutputLimit => formatter.write_str("summarization output exceeds the byte limit"),
+            Self::Storage(error) => formatter.write_str(error),
         }
     }
 }

@@ -1,6 +1,35 @@
+use std::sync::Mutex;
+
 use eggplant_agent::{AgentError, AgentEvent, AgentEventSink, AgentProvider, AgentStreamFuture};
+use eggplant_agent_storage::{CompactionRecord, CompactionStore, StoreFuture};
 
 use super::*;
+
+#[derive(Debug, Default)]
+struct MemoryCompactions {
+    record: Mutex<Option<CompactionRecord>>,
+}
+
+impl CompactionStore for MemoryCompactions {
+    fn put_compaction<'a>(
+        &'a self,
+        record: CompactionRecord,
+        _cancellation: CancellationToken,
+    ) -> StoreFuture<'a, ()> {
+        Box::pin(async move {
+            *self.record.lock().unwrap() = Some(record);
+            Ok(())
+        })
+    }
+
+    fn latest_compaction<'a>(
+        &'a self,
+        _session_id: SessionId,
+        _cancellation: CancellationToken,
+    ) -> StoreFuture<'a, Option<CompactionRecord>> {
+        Box::pin(async { Ok(self.record.lock().unwrap().clone()) })
+    }
+}
 
 #[derive(Debug)]
 struct SummaryProvider {
@@ -51,7 +80,7 @@ async fn compaction_projects_summary_and_retained_history_without_deleting_raw_t
     add_turn(&mut runtime, "second");
 
     let outcome = runtime
-        .compact(CompactionReason::Manual, settings())
+        .compact(CompactionReason::Manual, settings(), 0)
         .await
         .unwrap();
 
@@ -77,6 +106,24 @@ async fn compaction_projects_summary_and_retained_history_without_deleting_raw_t
 }
 
 #[tokio::test]
+async fn applied_compaction_is_written_through_the_injected_port() {
+    let store = Arc::new(MemoryCompactions::default());
+    let mut runtime = runtime(SummaryProvider { fail: false });
+    runtime.set_compaction_store(store.clone());
+    add_turn(&mut runtime, "first");
+    add_turn(&mut runtime, "second");
+
+    runtime
+        .compact(CompactionReason::Manual, settings(), 42)
+        .await
+        .unwrap();
+
+    let record = store.record.lock().unwrap().clone().unwrap();
+    assert_eq!(record.created_at, 42);
+    assert_eq!(record.summary.text, "summary");
+}
+
+#[tokio::test]
 async fn failed_summary_preserves_the_original_projection() {
     let mut runtime = runtime(SummaryProvider { fail: true });
     add_turn(&mut runtime, "first");
@@ -84,7 +131,7 @@ async fn failed_summary_preserves_the_original_projection() {
     let before = runtime.provider_history();
 
     let error = runtime
-        .compact(CompactionReason::Manual, settings())
+        .compact(CompactionReason::Manual, settings(), 0)
         .await
         .unwrap_err();
 

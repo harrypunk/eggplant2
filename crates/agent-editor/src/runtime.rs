@@ -11,7 +11,7 @@ use eggplant_agent::{
     RetryWaiter, RunId, SessionId, SessionRestoreError, SessionSnapshot, ThinkingId,
     ThinkingOption, ToolCall,
 };
-use eggplant_agent_storage::SessionStore;
+use eggplant_agent_storage::{CompactionStore, SessionStore};
 
 use super::EditorContext;
 
@@ -81,6 +81,7 @@ pub struct AgentRuntime {
     provider: Option<Arc<dyn AgentProvider>>,
     run: Option<AgentRunState>,
     store: Option<Arc<dyn SessionStore>>,
+    compaction_store: Option<Arc<dyn CompactionStore>>,
     context_policy: Arc<dyn ConversationContextPolicy>,
     last_context: Option<ContextProjection>,
     storage_error: Option<String>,
@@ -101,6 +102,7 @@ impl Default for AgentRuntime {
             provider: None,
             run: None,
             store: None,
+            compaction_store: None,
             context_policy: Arc::new(FullContext),
             last_context: None,
             storage_error: None,
@@ -436,6 +438,10 @@ impl AgentRuntime {
 
     pub fn set_session_store(&mut self, store: Arc<dyn SessionStore>) {
         self.store = Some(store);
+    }
+
+    pub fn set_compaction_store(&mut self, store: Arc<dyn CompactionStore>) {
+        self.compaction_store = Some(store);
     }
 
     pub fn session_store(&self) -> Option<Arc<dyn SessionStore>> {

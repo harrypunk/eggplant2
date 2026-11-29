@@ -38,6 +38,7 @@ pub use runtime::{
 pub use scenario::{AgentScenario, ScenarioError, ScenarioReport};
 pub use storage::{
     Finalization, FinalizationError, LoadedSession, finalized_run, load_session, load_session_page,
+    load_session_with_compactions,
 };
 pub use summarize::{ConversationSummarizer, Summary, SummaryError, SummaryRequest};
 pub use tools::{
