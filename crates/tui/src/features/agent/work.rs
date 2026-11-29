@@ -1395,7 +1395,7 @@ mod tests {
         assert_eq!(model.agent.session().tool_events().len(), 1);
         let event = &model.agent.session().tool_events()[0];
         assert_eq!(event.name, "read");
-        let result = event.result.as_ref().unwrap();
+        let result = event.result().unwrap();
         assert_eq!(result.status, ToolResultStatus::Success);
         assert!(result.content.contains("hello"));
         assert_eq!(model.agent.session().messages()[1].text, "read complete");
@@ -1768,8 +1768,7 @@ mod tests {
         );
         assert_eq!(
             model.agent.session().tool_events()[0]
-                .result
-                .as_ref()
+                .result()
                 .unwrap()
                 .status,
             ToolResultStatus::Error

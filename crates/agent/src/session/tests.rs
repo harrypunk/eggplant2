@@ -79,7 +79,7 @@ fn tool_results_match_their_run_and_survive_cancellation() {
     assert!(session.record_tool_call(first, &call));
     assert!(session.cancel());
     assert!(session.complete_tool_call(first, result.clone()));
-    assert_eq!(session.tool_events()[0].result, Some(result.clone()));
+    assert_eq!(session.tool_events()[0].result(), Some(&result));
 
     let second = session.begin("read again".to_string()).unwrap();
     assert_ne!(first, second);
@@ -103,6 +103,42 @@ fn pending_tool_identity_is_bound_to_an_active_run_and_call() {
     assert!(session.cancel());
     assert!(!session.tool_call_is_pending(run, &call.id));
     assert_eq!(session.run().unwrap().status, RunStatus::Cancelled);
+}
+
+#[test]
+fn tool_execution_state_follows_requested_running_completed_order() {
+    let mut session = AgentSession::default();
+    let run = session.begin("read".to_string()).unwrap();
+    let call = ToolCall {
+        id: "call-1".to_string(),
+        name: "read".to_string(),
+        arguments: "{}".to_string(),
+    };
+    assert!(session.record_tool_call(run, &call));
+    assert_eq!(
+        session.tool_events()[0].state(),
+        &crate::ToolExecutionState::Requested
+    );
+    assert!(session.start_tool_call(run, &call.id));
+    assert_eq!(
+        session.tool_events()[0].state(),
+        &crate::ToolExecutionState::Running
+    );
+    assert!(!session.start_tool_call(run, &call.id));
+
+    let result = ToolResult {
+        call_id: call.id.clone(),
+        status: crate::ToolResultStatus::Success,
+        content: "contents".to_string(),
+        truncated: false,
+    };
+    assert!(session.complete_tool_call(run, result.clone()));
+    assert_eq!(
+        session.tool_events()[0].state(),
+        &crate::ToolExecutionState::Completed(result.clone())
+    );
+    assert!(!session.complete_tool_call(run, result));
+    assert!(!session.tool_call_is_pending(run, &call.id));
 }
 
 #[test]
@@ -178,13 +214,13 @@ fn restores_finalized_snapshot_and_continues_after_its_latest_run() {
                 "stored answer".to_string(),
             ),
         ],
-        tool_events: vec![ToolEvent {
-            run_id: RunId(7),
-            call_id: "read-1".to_string(),
-            name: "read".to_string(),
-            arguments: "{}".to_string(),
-            result: None,
-        }],
+        tool_events: vec![ToolEvent::restored(
+            RunId(7),
+            "read-1".to_string(),
+            "read".to_string(),
+            "{}".to_string(),
+            None,
+        )],
     };
 
     let mut session = AgentSession::restore(snapshot).unwrap();

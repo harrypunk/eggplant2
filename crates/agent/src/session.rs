@@ -268,14 +268,23 @@ impl AgentSession {
         if self.tool_events.len() == MAX_TOOL_EVENTS {
             self.tool_events.remove(0);
         }
-        self.tool_events.push(ToolEvent {
-            run_id,
-            call_id: call.id.clone(),
-            name: call.name.clone(),
-            arguments: call.arguments.clone(),
-            result: None,
-        });
+        self.tool_events.push(ToolEvent::new(run_id, call));
         true
+    }
+
+    pub fn start_tool_call(&mut self, run_id: RunId, call_id: &str) -> bool {
+        if !self
+            .run
+            .as_ref()
+            .is_some_and(|run| run.id == run_id && run.status.is_running())
+        {
+            return false;
+        }
+        self.tool_events
+            .iter_mut()
+            .rev()
+            .find(|event| event.run_id == run_id && event.call_id == call_id)
+            .is_some_and(ToolEvent::start)
     }
 
     pub fn complete_tool_call(&mut self, run_id: RunId, result: ToolResult) -> bool {
@@ -292,8 +301,7 @@ impl AgentSession {
         else {
             return false;
         };
-        event.result = Some(result);
-        true
+        event.complete(result)
     }
 
     pub fn tool_call_is_pending(&self, run_id: RunId, call_id: &str) -> bool {
@@ -303,7 +311,7 @@ impl AgentSession {
             .is_some_and(|run| run.id == run_id && run.status.is_running());
         run_ready
             && self.tool_events.iter().any(|event| {
-                event.run_id == run_id && event.call_id == call_id && event.result.is_none()
+                event.run_id == run_id && event.call_id == call_id && event.is_pending()
             })
     }
 

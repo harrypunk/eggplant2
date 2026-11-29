@@ -37,6 +37,7 @@ pub use run::{AgentContinuation, AgentRun, RunId, RunStatus, SessionId};
 pub use session::{AgentSession, SessionRestoreError, SessionSnapshot};
 pub use thinking::{ThinkingId, ThinkingOption};
 pub use tool::{
-    ToolCall, ToolConcurrency, ToolDescriptor, ToolEvent, ToolId, ToolResult, ToolResultStatus,
+    ToolCall, ToolConcurrency, ToolDescriptor, ToolEvent, ToolExecutionState, ToolId, ToolResult,
+    ToolResultStatus,
 };
 pub use usage::TokenUsage;

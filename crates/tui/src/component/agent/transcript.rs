@@ -1,5 +1,6 @@
 use eggplant_agent::{
-    AgentSession, ChatMessage, MessagePart, MessageRole, ToolEvent, ToolResultStatus,
+    AgentSession, ChatMessage, MessagePart, MessageRole, ToolEvent, ToolExecutionState,
+    ToolResultStatus,
 };
 use ratatui::{
     buffer::Buffer,
@@ -414,8 +415,8 @@ fn plain_message_lines(text: &str, prefix: &str, prefix_style: Style) -> Vec<Lin
 }
 
 fn tool_event_line(event: &ToolEvent, styles: &UiTheme) -> Line<'static> {
-    let summary = match &event.result {
-        Some(result) => {
+    let summary = match event.state() {
+        ToolExecutionState::Completed(result) => {
             let status = match result.status {
                 ToolResultStatus::Success => "ok",
                 ToolResultStatus::Error => "error",
@@ -430,7 +431,8 @@ fn tool_event_line(event: &ToolEvent, styles: &UiTheme) -> Line<'static> {
             };
             format!("tool {}: {status} · {preview}{truncated}", event.name)
         }
-        None => format!("tool {}: pending", event.name),
+        ToolExecutionState::Requested => format!("tool {}: pending", event.name),
+        ToolExecutionState::Running => format!("tool {}: running", event.name),
     };
     Line::styled(summary, styles.muted)
 }
@@ -513,5 +515,36 @@ mod error_tests {
             .map(|cell| cell.symbol())
             .collect::<String>();
         assert!(content.contains("Agent: Error: tool step limit reached"));
+    }
+}
+
+#[cfg(test)]
+mod tool_lifecycle_tests {
+    use eggplant_agent::ToolCall;
+
+    use super::*;
+    use crate::theme::Theme;
+
+    #[test]
+    fn requested_and_running_tools_have_distinct_labels() {
+        let mut session = AgentSession::default();
+        let run = session.begin("read".to_string()).unwrap();
+        let call = ToolCall {
+            id: "read-1".to_string(),
+            name: "read".to_string(),
+            arguments: "{}".to_string(),
+        };
+        session.record_tool_call(run, &call);
+        let theme = Theme::default();
+        let text = |line: Line<'static>| {
+            line.spans
+                .into_iter()
+                .map(|span| span.content.into_owned())
+                .collect::<String>()
+        };
+
+        assert!(text(tool_event_line(&session.tool_events()[0], theme.ui())).contains("pending"));
+        session.start_tool_call(run, &call.id);
+        assert!(text(tool_event_line(&session.tool_events()[0], theme.ui())).contains("running"));
     }
 }

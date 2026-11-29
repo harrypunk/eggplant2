@@ -5,6 +5,9 @@ pub enum AgentEvent {
     TextDelta(String),
     ThinkingDelta(String),
     ToolCalls(Vec<ToolCall>),
+    ToolExecutionStarted {
+        call_id: String,
+    },
     ToolResults(Vec<ToolResult>),
     Usage(TokenUsage),
     MainThreadToolRequested {

@@ -265,6 +265,10 @@ impl AgentRuntime {
                 });
                 AgentApplyOutcome::None
             }
+            AgentEvent::ToolExecutionStarted { call_id } => {
+                self.session.start_tool_call(run_id, &call_id);
+                AgentApplyOutcome::None
+            }
             AgentEvent::ToolResults(results) => {
                 results.into_iter().for_each(|result| {
                     self.session.complete_tool_call(run_id, result);

@@ -103,6 +103,9 @@ impl ProviderRound {
                     None,
                 ),
                 AgentEvent::Usage(usage) => (self, Some(AgentEvent::Usage(usage))),
+                AgentEvent::ToolExecutionStarted { call_id } => {
+                    (self, Some(AgentEvent::ToolExecutionStarted { call_id }))
+                }
                 AgentEvent::Complete => (
                     Self {
                         terminal: Some(RoundTerminal::Complete),
@@ -309,6 +312,11 @@ impl AgentRun {
                 RoundAction::Stop(event) => event.into_iter().for_each(&mut *emit),
                 RoundAction::Tools(progress, calls) => {
                     emit(AgentEvent::ToolCalls(calls.clone()));
+                    calls.iter().for_each(|call| {
+                        emit(AgentEvent::ToolExecutionStarted {
+                            call_id: call.id.clone(),
+                        });
+                    });
                     match self.execute_calls(&calls, progress.tool_output) {
                         ToolExecution::Results(results) => {
                             emit(AgentEvent::ToolResults(results.clone()));

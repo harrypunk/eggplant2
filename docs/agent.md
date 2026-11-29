@@ -219,7 +219,7 @@ A provider-neutral session owns ordered conversation entries:
 
 - User message, including explicitly captured editor context.
 - Assistant text and optional provider metadata.
-- Tool call and tool result, correlated by call ID.
+- Tool call, execution start, and tool result, correlated by call ID and reduced through explicit requested/running/completed state; the shared transcript reads that state rather than inferring execution from rendering.
 - Run status: idle, waiting for provider, streaming, cancelling, complete, failed, or cancelled. Main-thread tool handoff does not add a waiting-for-approval status.
 
 Every run has a `RunId`. Streaming events also have a monotonically increasing sequence. Completion/event application requires the current session and matching run identity; late deltas from an old run cannot append to a new conversation.

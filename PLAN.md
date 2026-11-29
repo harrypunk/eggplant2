@@ -644,17 +644,18 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 14: Reliable agent tool-call lifecycle
 
-**Status: active.** The first termination slice is implemented: stale/duplicate handoffs are explicitly ignored, successful handoffs resume, and infrastructure failures fail the active run while preserving any applied edit. Remaining work adds lifecycle visibility and failed-turn recovery.
+**Status: active.** Explicit handoff termination and requested/running/completed tool lifecycle state are implemented. Remaining work strengthens failure/retry separation, retry visibility, and failed-turn recovery.
 
 **Goal:** every accepted provider round and tool handoff has an explicit, observable terminal or continuation outcome, including cancellation and infrastructure failure. Build on M13's application boundary and follow Pi's ordered lifecycle without copying its extension/session-tree machinery.
 
 #### M14.1 — Total and observable tool handoffs
 
-- [ ] Represent tool execution with ordered, run-scoped call identity and explicit requested/running/completed transitions; preserve bounded output and current shared/exclusive concurrency rules.
+- [x] Represent tool execution with ordered, run-scoped call identity and explicit requested/running/completed transitions; preserve bounded output and current shared/exclusive concurrency rules.
 - [x] Make main-thread handoff validation return typed outcomes instead of silent `Option::None` early exits. Every accepted call must produce a tool result, resume provider work, fail the run honestly, or cancel.
 - [ ] Separate provider retryable failures from tool validation/execution failures. Never repeat a mutation merely because its result or a later provider request failed.
 - [ ] Preserve fresh-context re-preparation, canonical paths, revisions, exact-match/no-overwrite checks, explicit-ID save/language sync, and stale-completion rejection.
-- [ ] Surface retry scheduling and tool lifecycle state without putting provider or I/O types into components.
+- [x] Surface pending/running/completed tool lifecycle state in the shared transcript without putting provider or I/O types into components.
+- [ ] Surface retry scheduling and backoff state in both Agent surfaces without exposing provider or timer types.
 - [ ] Test failure at each handoff boundary, cancellation before/during/after execution, duplicate/stale events, consecutive read → write → read rounds, and save failures without false success.
 
 #### M14.2 — Pi-style failed-turn recovery

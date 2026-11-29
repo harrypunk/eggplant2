@@ -83,10 +83,80 @@ pub struct ToolResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolExecutionState {
+    Requested,
+    Running,
+    Completed(ToolResult),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolEvent {
     pub run_id: RunId,
     pub call_id: String,
     pub name: String,
     pub arguments: String,
-    pub result: Option<ToolResult>,
+    state: ToolExecutionState,
+}
+
+impl ToolEvent {
+    pub fn new(run_id: RunId, call: &ToolCall) -> Self {
+        Self {
+            run_id,
+            call_id: call.id.clone(),
+            name: call.name.clone(),
+            arguments: call.arguments.clone(),
+            state: ToolExecutionState::Requested,
+        }
+    }
+
+    pub fn restored(
+        run_id: RunId,
+        call_id: String,
+        name: String,
+        arguments: String,
+        result: Option<ToolResult>,
+    ) -> Self {
+        Self {
+            run_id,
+            call_id,
+            name,
+            arguments,
+            state: result.map_or(ToolExecutionState::Requested, ToolExecutionState::Completed),
+        }
+    }
+
+    pub fn state(&self) -> &ToolExecutionState {
+        &self.state
+    }
+
+    pub fn result(&self) -> Option<&ToolResult> {
+        match &self.state {
+            ToolExecutionState::Completed(result) => Some(result),
+            ToolExecutionState::Requested | ToolExecutionState::Running => None,
+        }
+    }
+
+    pub(crate) fn start(&mut self) -> bool {
+        match self.state {
+            ToolExecutionState::Requested => {
+                self.state = ToolExecutionState::Running;
+                true
+            }
+            ToolExecutionState::Running | ToolExecutionState::Completed(_) => false,
+        }
+    }
+
+    pub(crate) fn complete(&mut self, result: ToolResult) -> bool {
+        match self.state {
+            ToolExecutionState::Completed(_) => false,
+            ToolExecutionState::Requested | ToolExecutionState::Running => {
+                self.state = ToolExecutionState::Completed(result);
+                true
+            }
+        }
+    }
+
+    pub(crate) fn is_pending(&self) -> bool {
+        !matches!(self.state, ToolExecutionState::Completed(_))
+    }
 }

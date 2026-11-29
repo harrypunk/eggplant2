@@ -136,9 +136,9 @@ fn tool_call_records(
             call_id: event.call_id.clone(),
             name: event.name.clone(),
             arguments: event.arguments.clone(),
-            result: event.result.clone(),
+            result: event.result().cloned(),
             created_at: started,
-            completed_at: event.result.as_ref().map(|_| now),
+            completed_at: event.result().map(|_| now),
         })
         .collect()
 }
@@ -223,13 +223,13 @@ pub async fn load_session_page(
         .map(|call| {
             (
                 (call.run_id, call.sequence),
-                ToolEvent {
-                    run_id: call.run_id,
-                    call_id: call.call_id.clone(),
-                    name: call.name.clone(),
-                    arguments: call.arguments.clone(),
-                    result: call.result.clone(),
-                },
+                ToolEvent::restored(
+                    call.run_id,
+                    call.call_id.clone(),
+                    call.name.clone(),
+                    call.arguments.clone(),
+                    call.result.clone(),
+                ),
             )
         })
         .collect::<BTreeMap<_, _>>()
