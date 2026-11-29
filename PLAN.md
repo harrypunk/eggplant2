@@ -633,6 +633,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 - [x] Move bounded `read`/`grep`, shared smart-case text search, workspace traversal, and ignore policy out of TUI.
 - [x] Keep terminal effect scheduling, concrete editor-tool registration, prompt/dialog/panel state, keymaps, and components in TUI.
 - [x] Move exact-replacement and file-creation preparation behind application-owned requests/ports; keep `Model` only as a small composition adapter and retain fresh main-update validation.
+- [x] Move main-thread tool continuation into `agent-editor`, returning an owned `ToolExecutionOutcome` while TUI maps it to save/language-sync effects.
 - [ ] Extract UI-neutral session-selection/provider workflows where they do not depend on modal or presentation state.
 - [ ] Separate generic application messages/effects and save/lifecycle policy from terminal input routing and rendering.
 - [ ] Split application and terminal/view state selectively rather than moving `Model` wholesale.

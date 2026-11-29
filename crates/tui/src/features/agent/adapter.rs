@@ -1,6 +1,10 @@
 use std::sync::Arc;
 
 use editor::{BufferId, DocumentFactory, EditorChange, EditorSession, ExactTextReplacement};
+use eggplant_agent_editor::{
+    AgentEditorError, AgentHost, AgentRuntime, CreateTextFile, ToolContext, ToolExecutionContext,
+    WorkspaceTextReplacement,
+};
 
 use crate::{
     data_object::{Model, StatusMessage},
@@ -8,10 +12,6 @@ use crate::{
 };
 
 use super::{
-    execution::ToolExecutionContext,
-    host::{AgentEditorError, AgentHost, CreateTextFile, WorkspaceTextReplacement},
-    runtime::AgentRuntime,
-    tools::ToolContext,
     ui_state::AgentUiState,
     work::{InterruptionContext, SubmissionContext},
 };
@@ -91,15 +91,13 @@ impl ToolExecutionContext for Model {
     fn host(&mut self) -> &mut dyn AgentHost {
         self
     }
+}
 
-    fn after_edit(&mut self, change: Option<EditorChange>) -> Option<Effect> {
-        change.and_then(|change| {
-            Effect::combine(
-                crate::buffer::save_if_dirty(self, change.buffer_id),
-                crate::code_navigation::synchronize_buffer(self, change.buffer_id),
-            )
-        })
-    }
+pub(super) fn after_edit(model: &mut Model, change: EditorChange) -> Option<Effect> {
+    Effect::combine(
+        crate::buffer::save_if_dirty(model, change.buffer_id),
+        crate::code_navigation::synchronize_buffer(model, change.buffer_id),
+    )
 }
 
 struct WorkspaceEditor<'a> {

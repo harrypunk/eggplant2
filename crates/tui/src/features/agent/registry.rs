@@ -1,10 +1,7 @@
-pub(crate) use eggplant_agent_editor::{PreparedTool, ToolOutcome, ToolRegistry};
+pub(crate) use eggplant_agent_editor::ToolRegistry;
 
 #[cfg(test)]
-use eggplant_agent_editor::AgentTool;
-
-#[cfg(test)]
-use eggplant_agent_editor::MainThreadTool;
+use eggplant_agent_editor::{AgentTool, MainThreadTool, PreparedTool, ToolOutcome};
 
 #[cfg(test)]
 mod tests;

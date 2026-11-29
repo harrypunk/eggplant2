@@ -1,4 +1,6 @@
-use super::{execution::ToolExecutor, run::AgentCompletion, runtime::AgentApplyOutcome};
+use eggplant_agent_editor::{ToolExecutionOutcome, ToolExecutor};
+
+use super::{run::AgentCompletion, runtime::AgentApplyOutcome};
 use crate::{
     data_object::Model,
     manager::effect::{Completion, Effect},
@@ -16,6 +18,13 @@ impl Completion for AgentCompletion {
         });
         let execution =
             execution.and_then(|call| ToolExecutor::new(model, tools, run_id, call).execute());
+        let execution = execution.and_then(|outcome| {
+            let ToolExecutionOutcome { change, resume } = outcome;
+            Effect::combine(
+                change.and_then(|change| super::adapter::after_edit(model, change)),
+                Some(Effect::feature(resume)),
+            )
+        });
         Effect::combine(execution, super::storage::persist_finalized(model))
     }
 }

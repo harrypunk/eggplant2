@@ -2,10 +2,9 @@ mod adapter;
 mod commands;
 mod completion;
 mod context;
+#[cfg(test)]
 mod create;
 mod dialog;
-mod execution;
-pub(crate) mod host;
 mod navigation;
 mod panel;
 mod presentation;
@@ -25,6 +24,7 @@ mod tools;
 mod ui;
 mod ui_state;
 mod work;
+#[cfg(test)]
 mod write;
 
 pub(crate) use commands::handle_input;
