@@ -180,12 +180,15 @@ impl RunProgress {
             calls,
             terminal,
         } = round;
-        let failure = result.err().map(|error| error.0).or(match terminal {
-            Some(RoundTerminal::Failed(error)) => Some(error),
-            Some(RoundTerminal::Complete) => None,
-            None if cancelled => None,
-            None => Some("provider stream ended before completion".to_string()),
-        });
+        let failure = result
+            .err()
+            .map(|error| error.into_message())
+            .or(match terminal {
+                Some(RoundTerminal::Failed(error)) => Some(error),
+                Some(RoundTerminal::Complete) => None,
+                None if cancelled => None,
+                None => Some("provider stream ended before completion".to_string()),
+            });
         match (failure, cancelled, calls.is_empty()) {
             (Some(error), _, _) => RoundAction::Stop(Some(AgentEvent::Failed(error))),
             (None, true, _) => RoundAction::Stop(None),

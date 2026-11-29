@@ -84,8 +84,8 @@ impl OpenAiProvider {
         if config.base_url.trim().is_empty()
             || !(config.base_url.starts_with("https://") || config.base_url.starts_with("http://"))
         {
-            return Err(AgentError(
-                "OpenAI base URL must use http or https".to_string(),
+            return Err(AgentError::configuration(
+                "OpenAI base URL must use http or https",
             ));
         }
         if config
@@ -93,12 +93,11 @@ impl OpenAiProvider {
             .as_deref()
             .is_some_and(|model| model.trim().is_empty())
         {
-            return Err(AgentError("OpenAI model must not be empty".to_string()));
+            return Err(AgentError::configuration("OpenAI model must not be empty"));
         }
         if config.api_key.is_none() && config.api_key_env.trim().is_empty() {
-            return Err(AgentError(
-                "OpenAI API key environment variable must not be empty without a stored key"
-                    .to_string(),
+            return Err(AgentError::configuration(
+                "OpenAI API key environment variable must not be empty without a stored key",
             ));
         }
         if config
@@ -106,13 +105,15 @@ impl OpenAiProvider {
             .as_ref()
             .is_some_and(|key| key.0.trim().is_empty())
         {
-            return Err(AgentError("OpenAI API key must not be empty".to_string()));
+            return Err(AgentError::configuration(
+                "OpenAI API key must not be empty",
+            ));
         }
         let client = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .timeout(Duration::from_secs(60))
             .build()
-            .map_err(|_| AgentError("failed to initialize OpenAI client".to_string()))?;
+            .map_err(|_| AgentError::configuration("failed to initialize OpenAI client"))?;
         Ok(Self { client, config })
     }
 
@@ -120,8 +121,9 @@ impl OpenAiProvider {
         if let Some(key) = &self.config.api_key {
             return Ok(key.0.clone());
         }
-        std::env::var(&self.config.api_key_env)
-            .map_err(|_| AgentError(format!("{} is not set", self.config.api_key_env)))
+        std::env::var(&self.config.api_key_env).map_err(|_| {
+            AgentError::configuration(format!("{} is not set", self.config.api_key_env))
+        })
     }
 
     /// Fetch the available model IDs from the OpenAI-compatible catalog endpoint.
@@ -133,18 +135,15 @@ impl OpenAiProvider {
             .send()
             .await
             .map_err(|_| {
-                AgentError("OpenAI model catalog request failed: transport error".to_string())
+                AgentError::transport("OpenAI model catalog request failed: transport error")
             })?;
         let status = response.status();
         if !status.is_success() {
-            return Err(AgentError(format!(
-                "OpenAI model catalog request failed with status {status}"
-            )));
+            return Err(http_error("model catalog request", &response));
         }
-        let catalog = response
-            .json::<OpenAiModelCatalog>()
-            .await
-            .map_err(|_| AgentError("OpenAI model catalog response was invalid".to_string()))?;
+        let catalog = response.json::<OpenAiModelCatalog>().await.map_err(|_| {
+            AgentError::invalid_response("OpenAI model catalog response was invalid")
+        })?;
         let models = catalog
             .data
             .into_iter()
@@ -157,8 +156,8 @@ impl OpenAiProvider {
             .take(MAX_MODELS)
             .collect::<Vec<_>>();
         if models.is_empty() {
-            return Err(AgentError(
-                "OpenAI model catalog contained no usable models".to_string(),
+            return Err(AgentError::invalid_response(
+                "OpenAI model catalog contained no usable models",
             ));
         }
         Ok(models)
@@ -174,6 +173,40 @@ impl OpenAiProvider {
     fn models_endpoint(&self) -> String {
         format!("{}/models", self.config.base_url.trim_end_matches('/'))
     }
+}
+
+fn http_error(operation: &str, response: &reqwest::Response) -> AgentError {
+    let status = response.status();
+    let headers = response.headers();
+    AgentError::http(
+        status.as_u16(),
+        format!("OpenAI {operation} failed with status {status}"),
+    )
+    .with_retry_hint(retry_hint(headers))
+    .with_retry_after(retry_after(headers))
+}
+
+fn retry_hint(headers: &reqwest::header::HeaderMap) -> Option<bool> {
+    header(headers, "x-should-retry").and_then(|value| match value {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    })
+}
+
+fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+    header(headers, "retry-after-ms")
+        .and_then(|value| value.parse::<u64>().ok())
+        .map(Duration::from_millis)
+        .or_else(|| {
+            header(headers, "retry-after")
+                .and_then(|value| value.parse::<u64>().ok())
+                .map(Duration::from_secs)
+        })
+}
+
+fn header<'a>(headers: &'a reqwest::header::HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name)?.to_str().ok()
 }
 
 #[derive(Debug, Deserialize)]
@@ -206,7 +239,7 @@ impl AgentProvider for OpenAiProvider {
                 return Ok(());
             }
             let model = self.config.model.as_deref().ok_or_else(|| {
-                AgentError("OpenAI model must be selected before streaming".to_string())
+                AgentError::configuration("OpenAI model must be selected before streaming")
             })?;
             let api_key = self.api_key()?;
             let response = self
@@ -221,12 +254,10 @@ impl AgentProvider for OpenAiProvider {
                 ))
                 .send()
                 .await
-                .map_err(|_| AgentError("OpenAI request failed: transport error".to_string()))?;
+                .map_err(|_| AgentError::transport("OpenAI request failed: transport error"))?;
             let status = response.status();
             if !status.is_success() {
-                return Err(AgentError(format!(
-                    "OpenAI request failed with status {status}"
-                )));
+                return Err(http_error("request", &response));
             }
 
             let mut decoder = SseDecoder::default();
@@ -236,7 +267,7 @@ impl AgentProvider for OpenAiProvider {
                     return Ok(());
                 }
                 let chunk = chunk.map_err(|_| {
-                    AgentError("OpenAI response stream failed: transport error".to_string())
+                    AgentError::transport("OpenAI response stream failed: transport error")
                 })?;
                 decoder.push(&chunk, &mut on_event);
             }
@@ -679,11 +710,20 @@ mod tests {
     static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     fn spawn_server(status: &str, body: String) -> (String, std::thread::JoinHandle<String>) {
+        spawn_server_with_headers(status, body, "")
+    }
+
+    fn spawn_server_with_headers(
+        status: &str,
+        body: String,
+        headers: &str,
+    ) -> (String, std::thread::JoinHandle<String>) {
         use std::io::{Read as _, Write as _};
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let status = status.to_string();
+        let headers = headers.to_string();
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream
@@ -693,7 +733,7 @@ mod tests {
             let count = stream.read(&mut bytes).unwrap();
             let request = String::from_utf8_lossy(&bytes[..count]).into_owned();
             let response = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
             stream.write_all(response.as_bytes()).unwrap();
@@ -794,8 +834,41 @@ mod tests {
         .unwrap();
 
         let error = provider.list_models().await.unwrap_err();
-        assert!(error.0.contains("401"));
-        assert!(!error.0.contains("stored-secret"));
+        assert!(matches!(
+            error.kind(),
+            eggplant_agent::AgentErrorKind::Http { status: 401 }
+        ));
+        let message = error.to_string();
+        assert!(message.contains("401"));
+        assert!(!message.contains("stored-secret"));
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn http_errors_preserve_structured_retry_metadata() {
+        let _guard = ENV_LOCK.lock().await;
+        let (base_url, server) = spawn_server_with_headers(
+            "503 Service Unavailable",
+            "{}".to_string(),
+            "X-Should-Retry: true\r\nRetry-After-Ms: 2500\r\n",
+        );
+        let provider = OpenAiProvider::new(
+            OpenAiConfig {
+                base_url,
+                ..OpenAiConfig::default()
+            }
+            .with_api_key("stored-secret"),
+        )
+        .unwrap();
+
+        let error = provider.list_models().await.unwrap_err();
+
+        assert!(matches!(
+            error.kind(),
+            eggplant_agent::AgentErrorKind::Http { status: 503 }
+        ));
+        assert_eq!(error.retry_hint(), Some(true));
+        assert_eq!(error.retry_after(), Some(Duration::from_millis(2500)));
         server.join().unwrap();
     }
 
@@ -826,7 +899,7 @@ mod tests {
             )
             .await;
 
-        let message = result.unwrap_err().0;
+        let message = result.unwrap_err().to_string();
         assert!(message.contains("401"));
         assert!(!message.contains("test-key"));
         server.join().unwrap();
@@ -850,7 +923,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(error.0.contains("model must be selected"));
+        assert!(error.to_string().contains("model must be selected"));
     }
 
     #[test]

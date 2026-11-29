@@ -238,7 +238,7 @@ fn agent_provider(
                 provider_config.api_key_env = api_key_env.clone();
             }
             let provider = OpenAiProvider::new(provider_config)
-                .map_err(|error| color_eyre::eyre::eyre!(error.0))?;
+                .map_err(|error| color_eyre::eyre::eyre!(error.into_message()))?;
             Ok(Some(Arc::new(provider)))
         }
         Some(provider) => bail!("unknown agent provider `{provider}`"),

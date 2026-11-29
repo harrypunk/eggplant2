@@ -6,10 +6,12 @@
 
 mod cancellation;
 mod context;
+mod error;
 mod event;
 mod message;
 mod provider;
 mod request;
+mod retry;
 mod run;
 mod session;
 mod thinking;
@@ -22,10 +24,14 @@ pub use context::{
     ConversationContextPolicy, ConversationTurn, EstimatedTokens, FullContext, RequestContext,
     TokenEstimator, TokenInput,
 };
+pub use error::{AgentError, AgentErrorKind};
 pub use event::AgentEvent;
 pub use message::{ChatMessage, MessagePart, MessageRole, ProviderMessage, ProviderMessageRole};
-pub use provider::{AgentError, AgentEventSink, AgentProvider, AgentStreamFuture};
+pub use provider::{AgentEventSink, AgentProvider, AgentStreamFuture};
 pub use request::AgentRequest;
+pub use retry::{
+    RetryDecision, RetryErrorClassifier, RetryPolicy, RetrySchedule, StructuredErrorClassifier,
+};
 pub use run::{AgentContinuation, AgentRun, RunId, RunStatus, SessionId};
 pub use session::{AgentSession, SessionRestoreError, SessionSnapshot};
 pub use thinking::{ThinkingId, ThinkingOption};

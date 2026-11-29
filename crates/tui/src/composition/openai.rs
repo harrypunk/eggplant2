@@ -30,10 +30,10 @@ impl OpenAiProviderFactory for OpenAiFactory {
                 self.context_window,
                 self.tools.clone(),
             )?)
-            .map_err(|error| error.0)?
+            .map_err(|error| error.into_message())?
             .list_models()
             .await
-            .map_err(|error| error.0)
+            .map_err(|error| error.into_message())
         })
     }
 
@@ -48,7 +48,7 @@ impl OpenAiProviderFactory for OpenAiFactory {
             self.context_window,
             self.tools.clone(),
         )?)
-        .map_err(|error| error.0)?;
+        .map_err(|error| error.into_message())?;
         Ok(Arc::new(provider))
     }
 }
