@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10, M11.1/M11.2, and M12.1–M12.8 are complete; M13 frontend boundaries and agent reliability are active
+Current baseline: M10, M11.1/M11.2, M12, M13, and M14.1 are complete; M14.2 is next; broader shell separation is deferred to M15
 
 ## Purpose
 
@@ -613,11 +613,13 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 13: Separate application behavior from terminal presentation
 
-**Status: active.** Provider-round reliability has landed. The `crates/agent-editor` extraction is in review, with run execution, session runtime, persistence projection, immediate tools, and shared search/workspace capabilities implemented without terminal dependencies.
+**Status: complete.** Provider-round reliability and the `crates/agent-editor` extraction are implemented. Run execution, session runtime, persistence projection, tools, and shared search/workspace capabilities have no terminal dependencies. Broader application-shell migration is deferred to M15 rather than blocking failed-turn recovery.
 
-**Goal:** make TUI the terminal presentation/interaction adapter while `app` owns UI-neutral workflows and ports. Preserve one Elm update loop and existing behavior; do not replace the global composition root with a service locator or introduce a universal `Feature`/`Service` trait.
+**Goal:** make TUI the terminal presentation/interaction adapter while `app` owns general UI-neutral capabilities and `agent-editor` owns agent/editor workflows and ports. Preserve one Elm update loop and existing behavior; do not replace the global composition root with a service locator or introduce a universal `Feature`/`Service` trait.
 
 #### M13.1 — Resilient provider rounds
+
+**Status: complete.**
 
 - [x] Reject premature EOF instead of silently completing or executing queued tools.
 - [x] Preserve typed transport/HTTP errors, provider codes, `x-should-retry`, and `Retry-After` metadata rather than classifying display strings.
@@ -626,21 +628,18 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 - [x] Retry transient failures and empty unterminated streams only before any provider event; honor bounded provider-requested delays and never duplicate partial output/tool calls.
 - [x] Keep already-cancelled runs from contacting providers.
 
-#### M13.2 — Extract UI-neutral agent behavior
+#### M13.2 — Extract agent/editor integration
+
+**Status: complete.** The new `agent-editor` crate owns this boundary; no TUI or concrete infrastructure adapter is required by its headless tests.
 
 - [x] Move provider rounds, run progress, and retry safety to `crates/agent-editor` behind `AgentProvider` and consumer-sized tool ports.
 - [x] Move session runtime, editor context, finalized-record projection, and paginated transcript loading to `crates/agent-editor`.
 - [x] Move bounded `read`/`grep`, shared smart-case text search, workspace traversal, and ignore policy out of TUI.
-- [x] Keep terminal effect scheduling, concrete editor-tool registration, prompt/dialog/panel state, keymaps, and components in TUI.
+- [x] Keep terminal effect scheduling, the editor host adapter, prompt/dialog/panel state, keymaps, and components in TUI.
 - [x] Move exact-replacement and file-creation preparation behind application-owned requests/ports; keep `Model` only as a small composition adapter and retain fresh main-update validation.
 - [x] Move main-thread tool continuation into `agent-editor`, returning an owned `ToolExecutionOutcome` while TUI maps it to save/language-sync effects.
-- [ ] Extract UI-neutral session-selection/provider workflows where they do not depend on modal or presentation state.
-- [ ] Separate generic application messages/effects and save/lifecycle policy from terminal input routing and rendering.
-- [ ] Split application and terminal/view state selectively rather than moving `Model` wholesale.
-- [ ] Move concrete OpenAI/SeaORM selection to the executable composition root so the TUI library need not depend on infrastructure adapters.
-- [ ] Add architecture checks preventing Ratatui/Crossterm in `app` and concrete infrastructure dependencies from leaking back into presentation.
 
-**M13 exit criteria:** headless application tests can exercise agent/session workflows without constructing a terminal; TUI owns presentation and interaction only; concrete providers/storage are selected at composition; all existing behavior and characterization tests remain green. No big-bang rewrite or cosmetic `Model` regrouping counts as completion.
+**M13 exit criteria:** agent runtime, provider rounds, tools, and persistence projection run headlessly in `agent-editor`; TUI retains terminal hosts/effects, presentation, and interaction; `app` and `agent-editor` have no Ratatui/Crossterm dependencies; existing behavior and characterization tests remain green. General shell migration is outside this milestone. No big-bang rewrite or cosmetic `Model` regrouping counts as completion.
 
 ### Milestone 14: Reliable agent tool-call lifecycle
 
@@ -667,6 +666,20 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 - [ ] Prove recovery before and after tool rounds without re-executing completed exclusive mutations or accepting stale retry events.
 
 **M14 exit criteria:** transient provider failures recover without duplicate output or mutations; every accepted tool call reaches an explicit result/terminal state; cancellation and stale events remain safe; retry/tool state is visible in both Agent surfaces; deterministic fake-provider/editor tests cover the complete lifecycle.
+
+### Milestone 15: Application shell separation
+
+**Status: deferred.** Start only when a concrete headless frontend, reuse requirement, or measured maintenance problem justifies the migration; it is not a prerequisite for M14.2.
+
+**Goal:** separate remaining application-shell policy from terminal infrastructure without destabilizing the editor or introducing a generic service framework.
+
+- [ ] Extract session-selection/provider workflow policy only where a UI-neutral consumer needs it; modal state, keymaps, props, and presentation remain in TUI.
+- [ ] Separate generic application messages/effects and save/lifecycle policy from terminal input routing and effect scheduling through narrow adapters.
+- [ ] Move concrete OpenAI/SeaORM selection to executable composition when the TUI library has a real consumer requiring infrastructure independence.
+- [ ] Preserve the intentional Elm `Model` composition root while narrowing leaf workflow interfaces; do not split or relocate `Model` as an end in itself.
+- [ ] Enforce dependency direction primarily through crate manifests and headless behavioral tests rather than brittle source-text scans.
+
+**M15 review rule:** each slice must identify a real consumer and a changed ownership boundary. Moving files or adding service abstractions without either is out of scope.
 
 ## TBD — much later editions
 
