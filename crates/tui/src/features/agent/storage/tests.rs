@@ -1,4 +1,3 @@
-
 use super::*;
 
 fn ready(runtime: &AgentRuntime, now: i64) -> FinalizedRun {
@@ -218,14 +217,21 @@ fn stored_transcript_rehydrates_through_pages_and_continues_run_ids() {
             assert_eq!(restored.session_created_at(), Some(10));
             assert_eq!(restored.session().messages().len(), 4);
             assert_eq!(restored.session().tool_events().len(), 1);
-            assert_eq!(restored.provider_history().len(), 4);
+            let history = restored.provider_history();
+            assert_eq!(history.len(), 6);
+            assert!(
+                history
+                    .iter()
+                    .any(|message| message.role == eggplant_agent::ProviderMessageRole::Tool)
+            );
+            assert!(history.iter().any(|message| !message.tool_calls.is_empty()));
             assert_eq!(restored.session_title(), Some("first question"));
             let third = restored
                 .begin("third question".to_string(), None, 50)
                 .unwrap();
             assert_eq!(third.id, RunId(second.0 + 1));
             assert_eq!(restored.session_title(), Some("first question"));
-            assert_eq!(restored.provider_history().len(), 4);
+            assert_eq!(restored.provider_history().len(), 6);
         });
 }
 

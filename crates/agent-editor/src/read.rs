@@ -29,6 +29,10 @@ impl ReadTool {
                     },
                     "required": ["path"]
                 }),
+            )
+            .with_prompt(
+                "Read workspace files",
+                vec!["Use read to examine a file before editing it".to_string()],
             ),
         }
     }

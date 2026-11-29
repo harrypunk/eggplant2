@@ -19,7 +19,7 @@ impl ExactReplacement {
     pub fn new() -> Self {
         Self {
             descriptor: ToolDescriptor::new(
-                "write",
+                "edit",
                 "Apply one exact-text replacement to a workspace text file. Read it first. To initialize an empty existing file, use old_text=\"\" and do not create another file. If read returns buffer metadata, supply both buffer_id and expected_revision; for a closed file, omit both. This must be the only tool call in its round.",
                 serde_json::json!({
                     "type": "object",
@@ -34,8 +34,34 @@ impl ExactReplacement {
                     "required": ["path", "old_text", "new_text"]
                 }),
             )
-            .exclusive(),
+            .exclusive()
+            .with_prompt(
+                "Edit existing files with exact replacements",
+                vec![
+                    "Use edit for targeted replacements in an existing file; never claim an edit without a successful result".to_string(),
+                ],
+            ),
         }
+    }
+
+    fn prepare_arguments(
+        &self,
+        call: &ToolCall,
+        context: &ToolContext,
+        arguments: WriteArguments,
+    ) -> Result<PreparedTool, ToolResult> {
+        let (path, target) = self.validated_target(call, context, &arguments)?;
+        let relative = tools::display_path(&context.root, &path);
+        Ok(PreparedTool::MainThread(Box::new(
+            PreparedExactReplacement {
+                call: call.clone(),
+                target,
+                path,
+                relative,
+                old_text: arguments.old_text,
+                new_text: arguments.new_text,
+            },
+        )))
     }
 
     fn validated_target(
@@ -126,19 +152,8 @@ impl AgentTool for ExactReplacement {
     }
 
     fn prepare(&self, call: &ToolCall, context: &ToolContext) -> Result<PreparedTool, ToolResult> {
-        let arguments: WriteArguments = tools::parse_arguments(call, "write")?;
-        let (path, target) = self.validated_target(call, context, &arguments)?;
-        let relative = tools::display_path(&context.root, &path);
-        Ok(PreparedTool::MainThread(Box::new(
-            PreparedExactReplacement {
-                call: call.clone(),
-                target,
-                path,
-                relative,
-                old_text: arguments.old_text,
-                new_text: arguments.new_text,
-            },
-        )))
+        let arguments: WriteArguments = tools::parse_arguments(call, "edit")?;
+        self.prepare_arguments(call, context, arguments)
     }
 }
 
@@ -149,6 +164,89 @@ enum WriteTarget {
         expected_revision: i32,
     },
     WorkspaceFile,
+}
+
+#[derive(Debug)]
+pub struct FullFileWrite {
+    descriptor: ToolDescriptor,
+    replacement: ExactReplacement,
+}
+
+impl FullFileWrite {
+    pub fn new() -> Self {
+        Self {
+            descriptor: ToolDescriptor::new(
+                "write",
+                "Replace the complete contents of one existing workspace text file. Read it first and use edit for targeted changes. If read returns buffer metadata, supply both buffer_id and expected_revision; for a closed file, omit both. This must be the only tool call in its round.",
+                serde_json::json!({
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "buffer_id": {"type": "integer", "minimum": 1},
+                        "path": {"type": "string", "description": "Workspace-relative file path"},
+                        "expected_revision": {"type": "integer"},
+                        "content": {"type": "string", "description": "Complete replacement content"}
+                    },
+                    "required": ["path", "content"]
+                }),
+            )
+            .exclusive()
+            .with_prompt(
+                "Replace the complete contents of an existing file",
+                vec![
+                    "Use write for a complete rewrite after reading the file; use edit for targeted changes".to_string(),
+                ],
+            ),
+            replacement: ExactReplacement::new(),
+        }
+    }
+}
+
+impl Default for FullFileWrite {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AgentTool for FullFileWrite {
+    fn descriptor(&self) -> &ToolDescriptor {
+        &self.descriptor
+    }
+
+    fn prepare(&self, call: &ToolCall, context: &ToolContext) -> Result<PreparedTool, ToolResult> {
+        let arguments: FullWriteArguments = tools::parse_arguments(call, "write")?;
+        let arguments = arguments.into_replacement(call, context)?;
+        self.replacement.prepare_arguments(call, context, arguments)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FullWriteArguments {
+    buffer_id: Option<u64>,
+    path: String,
+    expected_revision: Option<i32>,
+    content: String,
+}
+
+impl FullWriteArguments {
+    fn into_replacement(
+        self,
+        call: &ToolCall,
+        context: &ToolContext,
+    ) -> Result<WriteArguments, ToolResult> {
+        let path = tools::resolve(&context.root, &self.path)
+            .map_err(|message| tools::error(call, message))?;
+        let source =
+            tools::source_text(&path, context).map_err(|message| tools::error(call, message))?;
+        Ok(WriteArguments {
+            buffer_id: self.buffer_id,
+            path: self.path,
+            expected_revision: self.expected_revision,
+            old_text: source.text().to_owned(),
+            new_text: self.content,
+        })
+    }
 }
 
 #[derive(Debug)]

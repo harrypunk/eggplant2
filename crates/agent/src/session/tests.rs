@@ -199,6 +199,38 @@ fn provider_history_flattens_answered_turns_without_replaying_thinking() {
 }
 
 #[test]
+fn provider_history_replays_completed_tool_evidence_before_the_answer() {
+    let mut session = AgentSession::default();
+    let run = session.begin("fix main.rs".to_string()).unwrap();
+    let call = ToolCall {
+        id: "edit-1".to_string(),
+        name: "edit".to_string(),
+        arguments: "{\"old_text\":\"old\"}".to_string(),
+    };
+    let result = ToolResult {
+        call_id: call.id.clone(),
+        status: crate::ToolResultStatus::Success,
+        content: "edited main.rs".to_string(),
+        truncated: false,
+    };
+    session.record_tool_call(run, &call);
+    session.start_tool_call(run, &call.id);
+    session.complete_tool_call(run, result.clone());
+    session.append_delta(run, "fixed");
+    session.complete(run);
+
+    assert_eq!(
+        session.provider_history(),
+        vec![
+            ProviderMessage::user("fix main.rs".to_string()),
+            ProviderMessage::assistant(String::new(), vec![call]),
+            ProviderMessage::tool(result.call_id, result.content),
+            ProviderMessage::assistant("fixed".to_string(), Vec::new()),
+        ]
+    );
+}
+
+#[test]
 fn restores_finalized_snapshot_and_continues_after_its_latest_run() {
     let snapshot = SessionSnapshot {
         id: SessionId::from("stored-session"),

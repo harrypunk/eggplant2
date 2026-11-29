@@ -1,6 +1,6 @@
 # Agent tools
 
-Status: bounded `read` and `grep` plus revision-safe exact-text `write` and no-overwrite `create` are implemented through provider tool calls. All four execute automatically without built-in approval prompts; broader mutations remain deferred.
+Status: bounded `read` and `grep`, revision-safe exact-text `edit` and full-file `write`, plus no-overwrite `create` are implemented through provider tool calls. All five execute automatically without built-in approval prompts; broader mutations remain deferred.
 
 The model sees small, stable tools. Eggplant owns validation and execution. Tools reuse existing capabilities where those capabilities already enforce the required invariant, and introduce a narrow adapter where an agent-safe precondition is missing.
 
@@ -38,9 +38,9 @@ There is no separate approval payload, pending approval state, or approval-only 
 
 ## Unified registry and provider declarations
 
-The independently publishable `eggplant-agent` crate defines provider-neutral `ToolId`, `ToolDescriptor`, and `ToolConcurrency::{Shared, Exclusive}`. Each descriptor contains an ID, description, JSON Schema `parameters` value, and concurrency. The schema tells providers what arguments to emit; each Rust tool still parses and validates its own arguments before execution.
+The independently publishable `eggplant-agent` crate defines provider-neutral `ToolId`, `ToolDescriptor`, and `ToolConcurrency::{Shared, Exclusive}`. Each descriptor contains an ID, description, JSON Schema `parameters` value, and concurrency. Optional prompt summaries/guidelines let the active tool contribute usage policy to the provider-neutral system instructions without hardcoding IDs in an adapter. The schema tells providers what arguments to emit; each Rust tool still parses and validates its own arguments before execution.
 
-The production composition constructs one standard application `ToolRegistry` whose single registration list contains `ReadTool`, `GrepTool`, `ExactReplacement`, and `FileCreation`. Registration rejects duplicate or empty tool IDs and empty descriptions. Typed round validation distinguishes malformed calls from an `Exclusive` tool appearing with any other call. `write` and `create` are exclusive; `read` and `grep` are shared. Malformed rounds remain terminal; exclusive batches return corrective results without executing their mutations.
+The production composition constructs one standard application `ToolRegistry` whose single registration list contains `ReadTool`, `GrepTool`, `ExactReplacement`, `FullFileWrite`, and `FileCreation`. Registration rejects duplicate or empty tool IDs and empty descriptions. Typed round validation distinguishes malformed calls from an `Exclusive` tool appearing with any other call. `edit`, `write`, and `create` are exclusive; `read` and `grep` are shared. Malformed rounds remain terminal; exclusive batches return corrective results without executing their mutations.
 
 That registry is the only tool dispatch boundary. Neither the application run engine nor the immediate tool implementations select behavior through tool-name `match` arms: `ToolRegistry::prepare` looks up the `ToolId`, invokes its `AgentTool`, and returns an error result for an unknown ID. `ToolRegistry::descriptors` feeds `AgentState::tool_descriptors()` for provider composition, while that same registry prepares every execution, so declaration and behavior cannot silently diverge.
 
@@ -106,9 +106,9 @@ Search current buffer text or workspace files using Eggplant's existing smart-ca
 
 Do not invoke an external `grep`/shell command or create a second regex/ignore implementation. Do not bypass project ignore rules merely because the requester is an agent.
 
-## `write`
+## `edit` (exact replacement)
 
-The write tool is narrow: replace exactly one non-overlapping old-text match in an existing workspace text file. Open-buffer reads return `BufferId` and revision metadata, which the model supplies together for strict revision validation. A closed-file read has no buffer metadata, so the model omits both fields and writes by path. Old text must differ from the replacement. An empty `old_text` is valid only when the current target is empty, providing safe in-place initialization without using `create` or choosing another filename; nonempty files still require exactly one nonempty match. Whole-file creation, delete, rename, and arbitrary patch formats are separate tools/slices.
+The edit tool is narrow: replace exactly one non-overlapping old-text match in an existing workspace text file. Open-buffer reads return `BufferId` and revision metadata, which the model supplies together for strict revision validation. A closed-file read has no buffer metadata, so the model omits both fields and writes by path. Old text must differ from the replacement. An empty `old_text` is valid only when the current target is empty, providing safe in-place initialization without using `create` or choosing another filename; nonempty files still require exactly one nonempty match. Whole-file creation, delete, rename, and arbitrary patch formats are separate tools/slices.
 
 ### Inputs
 
@@ -121,19 +121,23 @@ The write tool is narrow: replace exactly one non-overlapping old-text match in 
 ### Required sequence
 
 1. `ExactReplacement::prepare` validates the canonical path, exactly one old-text match in the current open-buffer or bounded disk snapshot, and any supplied open-buffer identity/revision without changing the file, then returns `PreparedTool::MainThread`.
-2. With the exclusive write as the only call in its round, the worker emits generic `MainThreadToolRequested` plus an owned provider-neutral `AgentContinuation` and exits without completing the run. It never blocks on a UI channel.
+2. With the exclusive edit as the only call in its round, the worker emits generic `MainThreadToolRequested` plus an owned provider-neutral `AgentContinuation` and exits without completing the run. It never blocks on a UI channel.
 3. On the main update path, `ToolExecutor` uses `ToolExecutionContext` to capture fresh `ToolContext` and re-prepare the call through `ToolRegistry`. This repeats current buffer identity, canonical path, expected revision, and exact-old-text validation rather than executing stale worker preparation.
 4. The prepared `MainThreadTool` calls `AgentHost::replace_workspace_text` with an optional neutral buffer/revision binding. The `Model` composition delegates to `EditorSession`; `WorkspaceEditor` prefers an existing in-memory buffer, opens a closed file when necessary, and restores the previously active buffer. Save-in-flight state and revision are checked before one undoable transaction. Inactive edits use detached view state internally.
 5. The host returns neutral `AgentChange { buffer_id, path, revision }`. `ToolExecutor` records the result and converts it at the application boundary for the composition adapter's common after-edit effects, coordinating auto-save and language synchronization explicitly by editor `BufferId` rather than relying on active-document behavior.
 6. `ToolExecutor` captures fresh context and resumes the provider with the result, so subsequent reads cannot reuse pre-write text. Success means the transaction was accepted, not that persistence succeeded; save failures remain visible and never imply automatic rollback. Handoffs return explicit ignored/completed/failed outcomes: stale or duplicate calls execute nothing, provider/context/continuation failures fail the active run instead of leaving it pending, and a post-edit resume failure still returns the `EditorChange` for normal save coordination.
 
-If the revision or exact text changed, Eggplant returns a conflict error. The model may request a fresh read and try again; it cannot force the write. A save already in flight for the target is also a retryable conflict, and switching the active buffer alone is not a conflict.
+If the revision or exact text changed, Eggplant returns a conflict error. The model may request a fresh read and try again; it cannot force the edit. A save already in flight for the target is also a retryable conflict, and switching the active buffer alone is not a conflict.
 
 There is no approval step in this sequence: no `y`/`n` handling, mutation-specific `Esc` behavior, pending approval state, approval modal, or approval-only diff. `Ctrl-F7` retains its ordinary active-run cancellation meaning.
 
+### Complete existing-file rewrite
+
+`write` accepts a workspace-relative path, complete replacement `content`, and the same optional buffer/revision binding as `edit`. It is a delegating adapter: `FullFileWrite` reads the current bounded snapshot, constructs a whole-document old/new replacement, and delegates to `ExactReplacement` preparation and the same `AgentHost` execution path. Fresh main-update validation therefore retains path, revision, exact-current-content, save-in-flight, and undo-history checks. The target must already exist; new files use `create`, and targeted changes use `edit`.
+
 ### New-file creation
 
-`create` accepts only a workspace-relative path and full text content. `FileCreation::prepare` rejects existing paths and directories, then returns a main-thread operation. It uses the same exclusive-round `MainThreadToolRequested`/`ToolExecutor` flow as exact replacement, including fresh main-update re-preparation to catch a target created after worker validation. The `AgentHost` implementation in `adapter.rs` validates the neutral relative path through `CreateTarget`, then composes `filesystem::create` no-overwrite creation, `DocumentFactory::open` syntax-aware buffer creation, and `EditorSession::create_file_document` full-text initialization. Its neutral `AgentChange` drives the ordinary after-edit auto-save/language-sync pipeline through the executor adapter, so nested paths and first-save persistence need no agent-specific filesystem writer. Existing-file `write` retains its exact old-text/revision contract.
+`create` accepts only a workspace-relative path and full text content. `FileCreation::prepare` rejects existing paths and directories, then returns a main-thread operation. It uses the same exclusive-round `MainThreadToolRequested`/`ToolExecutor` flow as exact replacement, including fresh main-update re-preparation to catch a target created after worker validation. The `AgentHost` implementation in `adapter.rs` validates the neutral relative path through `CreateTarget`, then composes `filesystem::create` no-overwrite creation, `DocumentFactory::open` syntax-aware buffer creation, and `EditorSession::create_file_document` full-text initialization. Its neutral `AgentChange` drives the ordinary after-edit auto-save/language-sync pipeline through the executor adapter, so nested paths and first-save persistence need no agent-specific filesystem writer. Existing-file `edit` retains its exact old-text/revision contract, while full-file `write` delegates to that same pipeline.
 
 ### What not to do
 
@@ -147,7 +151,7 @@ Where existing “write” functionality is filesystem-oriented rather than revi
 
 ## Automatic execution model
 
-Following Pi core's lack of built-in tool approval prompts, `read`/`grep` and `write`/`create` execute automatically after validation. Eggplant has no per-call or session approval setting, `y`/`n` approval keys, approval modal, pending approval state, or approval-only diff. Automatic execution does not relax canonical workspace paths, `BufferId`/revision/exact-match checks, no-overwrite creation, exclusive-round rules, fresh main-update validation, save ordering, or cancellation.
+Following Pi core's lack of built-in tool approval prompts, `read`/`grep` and `edit`/`write`/`create` execute automatically after validation. Eggplant has no per-call or session approval setting, `y`/`n` approval keys, approval modal, pending approval state, or approval-only diff. Automatic execution does not relax canonical workspace paths, `BufferId`/revision/exact-match checks, no-overwrite creation, exclusive-round rules, fresh main-update validation, save ordering, or cancellation.
 
 Validation and execution failures produce honest error results; cancellation remains explicit. `ToolResultStatus::Rejected` is retained only for historical/storage compatibility; new executions never produce it. Legacy `waiting_for_approval` storage rows restore as cancelled rather than as active continuations.
 

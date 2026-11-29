@@ -61,16 +61,16 @@ fn standard_descriptors_drive_shared_and_exclusive_round_policy() {
         .iter()
         .map(|descriptor| descriptor.id.as_str())
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(ids, ["create", "grep", "read", "write"].into());
+    assert_eq!(ids, ["create", "edit", "grep", "read", "write"].into());
     assert!(
         descriptors
             .iter()
-            .filter(|descriptor| { matches!(descriptor.id.as_str(), "write" | "create") })
+            .filter(|descriptor| matches!(descriptor.id.as_str(), "write" | "edit" | "create"))
             .all(|descriptor| descriptor.concurrency == ToolConcurrency::Exclusive)
     );
-    assert!(registry.validate_round(&[call("write-1", "write")]).is_ok());
+    assert!(registry.validate_round(&[call("edit-1", "edit")]).is_ok());
     assert_eq!(
-        registry.validate_round(&[call("read-1", "read"), call("write-1", "write")]),
+        registry.validate_round(&[call("read-1", "read"), call("edit-1", "edit")]),
         Err(ToolRoundError::ExclusiveBatch)
     );
     assert_eq!(

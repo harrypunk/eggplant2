@@ -1606,7 +1606,7 @@ mod tests {
         let relative = path.strip_prefix(root).unwrap();
         eggplant_agent::ToolCall {
             id: "write-1".to_string(),
-            name: "write".to_string(),
+            name: "edit".to_string(),
             arguments: serde_json::json!({
                 "buffer_id": buffer_id.as_raw(),
                 "path": relative,
@@ -1852,7 +1852,7 @@ mod tests {
         };
         let write = eggplant_agent::ToolCall {
             id: "write-closed".to_string(),
-            name: "write".to_string(),
+            name: "edit".to_string(),
             arguments: serde_json::json!({
                 "path": "pyproject.toml",
                 "old_text": "before",

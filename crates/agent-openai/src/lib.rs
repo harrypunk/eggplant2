@@ -633,17 +633,26 @@ mod tests {
     fn request_uses_only_injected_tool_descriptors() {
         let request = AgentRequest::new("question".to_string(), Default::default());
         let policy = ReasoningEffortPolicy::standard();
-        let tools = vec![ToolDescriptor::new(
-            "custom",
-            "Custom tool",
-            serde_json::json!({"type": "object", "additionalProperties": false}),
-        )];
+        let tools = vec![
+            ToolDescriptor::new(
+                "custom",
+                "Custom tool",
+                serde_json::json!({"type": "object", "additionalProperties": false}),
+            )
+            .with_prompt(
+                "Custom capability",
+                vec!["Use custom deliberately".to_string()],
+            ),
+        ];
 
         let body = request_json("model", &request, &policy, &tools);
 
         assert_eq!(body["tools"].as_array().unwrap().len(), 1);
         assert!(body.get("tool_choice").is_none());
         assert_eq!(body["tools"][0]["function"]["name"], "custom");
+        let instructions = body["messages"][0]["content"].as_str().unwrap();
+        assert!(instructions.contains("Available tools:\n- custom: Custom capability"));
+        assert!(instructions.contains("Tool guidelines:\n- Use custom deliberately"));
         assert_eq!(
             body["tools"][0]["function"]["parameters"]["additionalProperties"],
             false
@@ -758,7 +767,7 @@ mod tests {
         assert!(request.contains("\"stream_options\":{\"include_usage\":true}"));
         assert!(request.contains("hello"));
         assert!(request.contains("\"role\":\"system\""));
-        assert!(request.contains("instead of merely describing"));
+        assert!(request.contains("never narrate tool calls"));
         assert!(request.contains("write"));
         unsafe { std::env::remove_var(key_env) };
     }

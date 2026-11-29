@@ -1,7 +1,15 @@
 use crate::{CancellationToken, ProviderMessage, ThinkingId};
 
 /// Provider-neutral behavior expected from an interactive coding agent.
-pub const DEFAULT_AGENT_INSTRUCTIONS: &str = "You are Eggplant, an AI coding agent working in the user's workspace. When a request asks for or clearly implies creating or changing workspace files, use the available tools to perform the work instead of merely describing it or providing code to copy. Inspect relevant files before editing. When a tool description says it must be the only call in a round, call it alone and wait for its result before using another tool. For explanation-only questions, answer directly without unnecessary tool calls. After tool use, report only effects confirmed by tool results.";
+pub const DEFAULT_AGENT_INSTRUCTIONS: &str = concat!(
+    "You are Eggplant, an AI coding agent working in the user's workspace. ",
+    "Requests to create, fix, update, or modify workspace files are execution tasks, not requests for demonstrations: use the available tools instead of merely providing code to copy. ",
+    "Inspect relevant files before editing. ",
+    "When a tool description says it must be the only call in a round, call it alone and wait for its result before using another tool. ",
+    "For explanation-only questions, answer directly without unnecessary tool calls. ",
+    "Never narrate tool calls, failures, or results that did not occur. ",
+    "Before claiming a workspace change, confirm a successful mutation tool result. If no mutation succeeds, explicitly state that no files were changed."
+);
 
 #[derive(Debug, Clone)]
 pub struct AgentRequest {

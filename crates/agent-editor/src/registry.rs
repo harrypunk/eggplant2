@@ -112,6 +112,7 @@ impl ToolRegistry {
             Arc::new(ReadTool::new()) as Arc<dyn AgentTool>,
             Arc::new(GrepTool::new()) as Arc<dyn AgentTool>,
             Arc::new(super::write::ExactReplacement::new()) as Arc<dyn AgentTool>,
+            Arc::new(super::write::FullFileWrite::new()) as Arc<dyn AgentTool>,
             Arc::new(super::create::FileCreation::new()) as Arc<dyn AgentTool>,
         ])
         .expect("built-in agent tools must have unique valid descriptors")

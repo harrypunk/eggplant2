@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use eggplant_agent::{
     AgentRequest, ProviderMessage, ProviderMessageRole, ToolCall, ToolDescriptor,
 };
@@ -15,7 +17,7 @@ pub(crate) fn request_body<'a>(
 ) -> Request<'a> {
     Request {
         model,
-        messages: messages(request),
+        messages: messages(request, tools),
         tools: tools.iter().map(ToolDeclaration::from).collect(),
         stream: true,
         stream_options: StreamOptions {
@@ -30,7 +32,7 @@ pub(crate) fn request_body<'a>(
 
 #[cfg(test)]
 pub(crate) fn request_messages(request: &AgentRequest) -> Value {
-    serde_json::to_value(messages(request)).expect("typed OpenAI messages must serialize")
+    serde_json::to_value(messages(request, &[])).expect("typed OpenAI messages must serialize")
 }
 
 #[derive(Serialize)]
@@ -52,7 +54,7 @@ struct StreamOptions {
 #[derive(Serialize)]
 struct Message<'a> {
     role: Role,
-    content: &'a str,
+    content: Cow<'a, str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tool_calls: Option<Vec<FunctionCall<'a>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -60,10 +62,10 @@ struct Message<'a> {
 }
 
 impl<'a> Message<'a> {
-    fn new(role: Role, content: &'a str) -> Self {
+    fn new(role: Role, content: impl Into<Cow<'a, str>>) -> Self {
         Self {
             role,
-            content,
+            content: content.into(),
             tool_calls: None,
             tool_call_id: None,
         }
@@ -74,7 +76,7 @@ impl<'a> From<&'a ProviderMessage> for Message<'a> {
     fn from(message: &'a ProviderMessage) -> Self {
         Self {
             role: message.role.into(),
-            content: &message.content,
+            content: Cow::Borrowed(message.content.as_str()),
             tool_calls: (!message.tool_calls.is_empty())
                 .then(|| message.tool_calls.iter().map(FunctionCall::from).collect()),
             tool_call_id: message.tool_call_id.as_deref(),
@@ -157,13 +159,43 @@ struct ToolFunction<'a> {
     parameters: &'a Value,
 }
 
-fn messages(request: &AgentRequest) -> Vec<Message<'_>> {
-    let instructions = (!request.instructions.trim().is_empty())
-        .then(|| Message::new(Role::System, &request.instructions));
-    let prompt = (!request.prompt.is_empty()).then(|| Message::new(Role::User, &request.prompt));
+fn messages<'a>(request: &'a AgentRequest, tools: &'a [ToolDescriptor]) -> Vec<Message<'a>> {
+    let instructions = system_instructions(request, tools)
+        .map(|instructions| Message::new(Role::System, instructions));
+    let prompt =
+        (!request.prompt.is_empty()).then(|| Message::new(Role::User, request.prompt.as_str()));
     instructions
         .into_iter()
         .chain(request.history.iter().map(Message::from))
         .chain(prompt)
         .collect()
+}
+
+fn system_instructions(request: &AgentRequest, tools: &[ToolDescriptor]) -> Option<String> {
+    let mut sections = Vec::new();
+    if !request.instructions.trim().is_empty() {
+        sections.push(request.instructions.clone());
+    }
+    let summaries = tools
+        .iter()
+        .filter_map(|tool| {
+            tool.prompt_summary
+                .as_ref()
+                .map(|summary| format!("- {}: {summary}", tool.id.as_str()))
+        })
+        .collect::<Vec<_>>();
+    if !summaries.is_empty() {
+        sections.push(format!("Available tools:\n{}", summaries.join("\n")));
+    }
+    let guidelines = tools
+        .iter()
+        .flat_map(|tool| &tool.prompt_guidelines)
+        .map(|guideline| guideline.trim())
+        .filter(|guideline| !guideline.is_empty())
+        .map(|guideline| format!("- {guideline}"))
+        .collect::<Vec<_>>();
+    if !guidelines.is_empty() {
+        sections.push(format!("Tool guidelines:\n{}", guidelines.join("\n")));
+    }
+    (!sections.is_empty()).then(|| sections.join("\n\n"))
 }

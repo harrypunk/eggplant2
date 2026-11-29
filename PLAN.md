@@ -643,7 +643,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 14: Reliable agent tool-call lifecycle
 
-**Status: M14.1–M14.3 are complete; M14.4 is next.** Tool handoffs, recovery, action-oriented instructions, and neutral tool-package contracts are implemented. The standalone-document jump-history panic is fixed and covered by deterministic and live consecutive-create/write workflows. Empty existing files now support revision-checked in-place initialization; live run 46 performed only a successful empty-anchor write.
+**Status: M14.1–M14.3 are complete; M14.4 is next.** Tool handoffs, recovery, action-oriented instructions, and neutral tool-package contracts are implemented. The standalone-document jump-history panic is fixed and covered by deterministic and live consecutive-create/write workflows. Empty existing files now support revision-checked in-place initialization; live run 46 performed only a successful empty-anchor write. Provider instructions explicitly prohibit imaginary tool activity, descriptors contribute tool-specific guidance, and completed cross-run tool evidence is replayed. Exact `edit` and delegated full-file `write` share one revision-checked pipeline. Live run 54 edited a file in a clean session; run 55 restored the previously contaminated session and completed a real read/edit.
 
 **Goal:** every accepted provider round and tool handoff has an explicit, observable terminal or continuation outcome, including cancellation and infrastructure failure. Build on M13's application boundary and follow Pi's ordered lifecycle without copying its extension/session-tree machinery.
 

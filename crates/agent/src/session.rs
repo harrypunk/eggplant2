@@ -202,8 +202,8 @@ impl AgentSession {
         &self.messages
     }
 
-    /// Answered turns without answer text are omitted, while partial answers are retained.
-    /// Thinking and earlier tool rounds are not cross-run provider replay data.
+    /// Answered turns retain completed tool calls/results as provider evidence.
+    /// Thinking and incomplete calls are not cross-run provider replay data.
     pub fn answered_turns(&self) -> Vec<ConversationTurn> {
         self.messages
             .chunk_by(|left, right| left.run_id == right.run_id)
@@ -214,10 +214,29 @@ impl AgentSession {
                 let answer = turn.iter().find(|message| {
                     message.role == MessageRole::Assistant && !message.text.is_empty()
                 })?;
+                let (tool_calls, tool_results) = self
+                    .tool_events
+                    .iter()
+                    .filter(|event| event.run_id == user.run_id)
+                    .filter_map(|event| {
+                        event.result().cloned().map(|result| {
+                            (
+                                ToolCall {
+                                    id: event.call_id.clone(),
+                                    name: event.name.clone(),
+                                    arguments: event.arguments.clone(),
+                                },
+                                result,
+                            )
+                        })
+                    })
+                    .unzip();
                 Some(ConversationTurn {
                     run_id: user.run_id,
                     user: user.text.clone(),
                     answer: answer.text.clone(),
+                    tool_calls,
+                    tool_results,
                 })
             })
             .collect()

@@ -37,6 +37,10 @@ pub struct ToolDescriptor {
     pub description: String,
     pub parameters: serde_json::Value,
     pub concurrency: ToolConcurrency,
+    /// Optional short purpose shown in the coding-agent system prompt.
+    pub prompt_summary: Option<String>,
+    /// Tool-owned usage guidance shown only when this tool is active.
+    pub prompt_guidelines: Vec<String>,
 }
 
 impl ToolDescriptor {
@@ -50,11 +54,19 @@ impl ToolDescriptor {
             description: description.into(),
             parameters,
             concurrency: ToolConcurrency::Shared,
+            prompt_summary: None,
+            prompt_guidelines: Vec::new(),
         }
     }
 
     pub fn exclusive(mut self) -> Self {
         self.concurrency = ToolConcurrency::Exclusive;
+        self
+    }
+
+    pub fn with_prompt(mut self, summary: impl Into<String>, guidelines: Vec<String>) -> Self {
+        self.prompt_summary = Some(summary.into());
+        self.prompt_guidelines = guidelines;
         self
     }
 }

@@ -149,7 +149,7 @@ fn fresh_context_failure_preserves_the_applied_edit() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(directory.path().join("main.rs"), "before").unwrap();
     let call = call(
-        "write",
+        "edit",
         serde_json::json!({
             "path": "main.rs",
             "old_text": "before",

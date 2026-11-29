@@ -30,7 +30,11 @@ impl FileCreation {
                     "required": ["path", "content"]
                 }),
             )
-            .exclusive(),
+            .exclusive()
+            .with_prompt(
+                "Create new files without overwriting",
+                vec!["Use create only when the target does not already exist".to_string()],
+            ),
         }
     }
 

@@ -33,7 +33,8 @@ impl GrepTool {
                     },
                     "required": ["query"]
                 }),
-            ),
+            )
+            .with_prompt("Search workspace text", Vec::new()),
         }
     }
 }

@@ -1,6 +1,6 @@
 use editor::BufferId;
 use eggplant_agent::{ToolCall, ToolResultStatus};
-use eggplant_agent_editor::{AgentBufferId, ToolContext};
+use eggplant_agent_editor::{AgentBufferId, FullFileWrite, ToolContext};
 
 use super::*;
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
 fn call(buffer_id: BufferId, revision: i32, old_text: &str, new_text: &str) -> ToolCall {
     ToolCall {
         id: "write-1".to_string(),
-        name: "write".to_string(),
+        name: "edit".to_string(),
         arguments: serde_json::json!({
             "buffer_id": buffer_id.as_raw(),
             "path": "main.rs",
@@ -82,7 +82,7 @@ fn closed_files_use_path_targets_without_buffer_metadata() {
     std::fs::write(directory.path().join("main.rs"), "before").unwrap();
     let call = ToolCall {
         id: "write-closed".to_string(),
-        name: "write".to_string(),
+        name: "edit".to_string(),
         arguments: serde_json::json!({
             "path": "main.rs",
             "old_text": "before",
@@ -126,7 +126,7 @@ fn path_target_prefers_unsaved_open_buffer_text_over_disk() {
     model.editor.enter_normal_mode();
     let call = ToolCall {
         id: "write-open-path".to_string(),
-        name: "write".to_string(),
+        name: "edit".to_string(),
         arguments: serde_json::json!({
             "path": "main.rs",
             "old_text": "user before",
@@ -148,6 +148,44 @@ fn path_target_prefers_unsaved_open_buffer_text_over_disk() {
         "user after"
     );
     assert_eq!(std::fs::read_to_string(path).unwrap(), "before");
+}
+
+#[test]
+fn full_file_write_delegates_to_the_revision_checked_replacement() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("main.rs");
+    std::fs::write(&path, "invalid old content").unwrap();
+    let mut model = crate::startup::initial_model(Some(directory.path().to_path_buf())).unwrap();
+    let buffer = open_file(&mut model, &path);
+    let revision = model.editor.buffer_version(buffer).unwrap();
+    let context = crate::agent::context::tool_context(&model).unwrap();
+    let call = ToolCall {
+        id: "write-full".to_string(),
+        name: "write".to_string(),
+        arguments: serde_json::json!({
+            "buffer_id": buffer.as_raw(),
+            "path": "main.rs",
+            "expected_revision": revision,
+            "content": "fn main() {}\n",
+        })
+        .to_string(),
+    };
+    let prepared = FullFileWrite::new().prepare(&call, &context).unwrap();
+    let PreparedTool::MainThread(operation) = prepared else {
+        panic!("expected main-thread write");
+    };
+
+    let outcome = operation.execute(&mut model);
+
+    assert_eq!(outcome.result.status, ToolResultStatus::Success);
+    assert_eq!(
+        model.editor.buffer_text_snapshot(buffer).unwrap().text,
+        "fn main() {}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        "invalid old content"
+    );
 }
 
 #[test]
@@ -183,7 +221,7 @@ fn partial_buffer_metadata_is_rejected() {
     std::fs::write(directory.path().join("main.rs"), "before").unwrap();
     let call = ToolCall {
         id: "write-partial".to_string(),
-        name: "write".to_string(),
+        name: "edit".to_string(),
         arguments: serde_json::json!({
             "buffer_id": 1,
             "path": "main.rs",

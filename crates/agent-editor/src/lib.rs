@@ -37,4 +37,4 @@ pub use tools::{
     ToolPreparation, ToolRoundError, bound_result, display_path, error, parse_arguments, resolve,
     source_text, truncate_result,
 };
-pub use write::ExactReplacement;
+pub use write::{ExactReplacement, FullFileWrite};

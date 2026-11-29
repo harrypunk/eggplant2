@@ -1,4 +1,4 @@
-use crate::{ProviderMessage, RunId, TokenUsage};
+use crate::{ProviderMessage, RunId, TokenUsage, ToolCall, ToolResult};
 
 /// One answered user/assistant exchange, independent of presentation or storage.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -6,18 +6,43 @@ pub struct ConversationTurn {
     pub run_id: RunId,
     pub user: String,
     pub answer: String,
+    /// Completed tool activity that supports this answer.
+    pub tool_calls: Vec<ToolCall>,
+    pub tool_results: Vec<ToolResult>,
 }
 
 impl ConversationTurn {
-    fn into_provider_messages(self) -> [ProviderMessage; 2] {
-        [
-            ProviderMessage::user(self.user),
-            ProviderMessage::assistant(self.answer, Vec::new()),
-        ]
+    fn into_provider_messages(self) -> Vec<ProviderMessage> {
+        let mut messages = vec![ProviderMessage::user(self.user)];
+        if !self.tool_calls.is_empty() {
+            messages.push(ProviderMessage::assistant(String::new(), self.tool_calls));
+            messages.extend(
+                self.tool_results
+                    .into_iter()
+                    .map(|result| ProviderMessage::tool(result.call_id, result.content)),
+            );
+        }
+        if !self.answer.is_empty() {
+            messages.push(ProviderMessage::assistant(self.answer, Vec::new()));
+        }
+        messages
     }
 
     fn provider_bytes(&self) -> usize {
-        self.user.len().saturating_add(self.answer.len())
+        let tools = self
+            .tool_calls
+            .iter()
+            .map(|call| call.id.len() + call.name.len() + call.arguments.len())
+            .chain(
+                self.tool_results
+                    .iter()
+                    .map(|result| result.call_id.len() + result.content.len()),
+            )
+            .sum::<usize>();
+        self.user
+            .len()
+            .saturating_add(self.answer.len())
+            .saturating_add(tools)
     }
 }
 
@@ -362,6 +387,8 @@ mod tests {
             run_id: RunId(id),
             user: user.to_string(),
             answer: answer.to_string(),
+            tool_calls: Vec::new(),
+            tool_results: Vec::new(),
         }
     }
 
