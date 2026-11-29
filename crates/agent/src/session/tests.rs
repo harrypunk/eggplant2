@@ -1,4 +1,5 @@
 use super::*;
+use crate::CompactionReason;
 
 #[test]
 fn streams_ordered_text_and_rejects_stale_events() {
@@ -264,6 +265,30 @@ fn provider_history_replays_completed_tool_evidence_before_the_answer() {
 }
 
 #[test]
+fn stale_compaction_cannot_replace_a_newer_run() {
+    let mut session = AgentSession::default();
+    let run = session.begin("first".to_string()).unwrap();
+    session.append_delta(run, "answer");
+    session.complete(run);
+    let plan = CompactionPlan {
+        reason: CompactionReason::Manual,
+        summarized: Vec::new(),
+        retained: Vec::new(),
+        first_kept_run: None,
+        latest_run: Some(run),
+        tokens_before: 10,
+        retained_tokens: 0,
+    };
+    assert!(session.apply_compaction(&plan, "summary".to_string()));
+    let next = session.begin("next".to_string()).unwrap();
+    session.append_delta(next, "new answer");
+    session.complete(next);
+
+    assert!(!session.apply_compaction(&plan, "stale".to_string()));
+    assert_eq!(session.compaction().unwrap().text, "summary");
+}
+
+#[test]
 fn restores_finalized_snapshot_and_continues_after_its_latest_run() {
     let snapshot = SessionSnapshot {
         id: SessionId::from("stored-session"),
@@ -286,6 +311,7 @@ fn restores_finalized_snapshot_and_continues_after_its_latest_run() {
             "{}".to_string(),
             None,
         )],
+        compaction: None,
     };
 
     let mut session = AgentSession::restore(snapshot).unwrap();
@@ -309,6 +335,7 @@ fn restore_rejects_an_in_progress_run() {
         }),
         messages: Vec::new(),
         tool_events: Vec::new(),
+        compaction: None,
     });
 
     assert!(matches!(result, Err(SessionRestoreError::RunInProgress)));
@@ -344,6 +371,7 @@ fn restored_failure_recreates_error_part() {
             "question".to_string(),
         )],
         tool_events: Vec::new(),
+        compaction: None,
     };
 
     let session = AgentSession::restore(snapshot).unwrap();

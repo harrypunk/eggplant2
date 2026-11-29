@@ -20,7 +20,9 @@ mod tool;
 mod usage;
 
 pub use cancellation::{CancellationToken, CancellationWait};
-pub use compaction::{CompactionPlan, CompactionReason, CompactionSettings, plan_compaction};
+pub use compaction::{
+    CompactionPlan, CompactionReason, CompactionSettings, CompactionSummary, plan_compaction,
+};
 pub use context::{
     BoundedContext, ContextCapacity, ContextMeasurement, ContextProjection,
     ConversationContextPolicy, ConversationTurn, EstimatedTokens, FullContext, RequestContext,

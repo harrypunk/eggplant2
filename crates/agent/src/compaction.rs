@@ -35,8 +35,30 @@ pub struct CompactionPlan {
     pub summarized: Vec<ConversationTurn>,
     pub retained: Vec<ConversationTurn>,
     pub first_kept_run: Option<RunId>,
+    pub latest_run: Option<RunId>,
     pub tokens_before: u64,
     pub retained_tokens: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompactionSummary {
+    pub text: String,
+    pub reason: CompactionReason,
+    pub first_kept_run: Option<RunId>,
+    pub tokens_before: u64,
+    pub retained_tokens: u64,
+}
+
+impl CompactionSummary {
+    pub fn new(plan: &CompactionPlan, text: String) -> Self {
+        Self {
+            text,
+            reason: plan.reason,
+            first_kept_run: plan.first_kept_run,
+            tokens_before: plan.tokens_before,
+            retained_tokens: plan.retained_tokens,
+        }
+    }
 }
 
 /// Select a compaction cut without mutating session state or contacting a provider.
@@ -65,6 +87,7 @@ pub fn plan_compaction(
         summarized: request.turns[..first].to_vec(),
         retained: retained_turns.clone(),
         first_kept_run: request.turns.get(first).map(|turn| turn.run_id),
+        latest_run: request.turns.last().map(|turn| turn.run_id),
         tokens_before,
         retained_tokens: retained_turns
             .iter()

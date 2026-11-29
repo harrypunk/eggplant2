@@ -17,6 +17,15 @@ pub struct ProviderMessage {
 }
 
 impl ProviderMessage {
+    pub fn system(content: String) -> Self {
+        Self {
+            role: ProviderMessageRole::System,
+            content,
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        }
+    }
+
     pub fn user(content: String) -> Self {
         Self {
             role: ProviderMessageRole::User,
