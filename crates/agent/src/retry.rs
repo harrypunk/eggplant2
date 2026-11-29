@@ -1,6 +1,6 @@
-use std::time::Duration;
+use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
-use crate::{AgentError, AgentErrorKind};
+use crate::{AgentError, AgentErrorKind, CancellationToken};
 
 /// Classification port parameterized by the caller's typed error.
 ///
@@ -69,6 +69,89 @@ pub enum RetryDecision {
     Retry(RetrySchedule),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetryWaitOutcome {
+    Elapsed,
+    Cancelled,
+}
+
+pub type RetryWaitFuture<'a> = Pin<Box<dyn Future<Output = RetryWaitOutcome> + Send + 'a>>;
+
+/// Interruptible delay port supplied by the asynchronous runtime adapter.
+pub trait RetryWaiter: std::fmt::Debug + Send + Sync {
+    fn wait(&self, delay: Duration, cancellation: CancellationToken) -> RetryWaitFuture<'_>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RetryOutcome<T, E> {
+    Success(T),
+    Failure(E),
+    Cancelled,
+}
+
+/// Runs typed operations through an injected classifier and interruptible waiter.
+///
+/// The policy owns retry budget/backoff, the classifier owns error semantics, and the
+/// waiter owns runtime timers. This executor never sleeps or classifies errors directly.
+#[derive(Debug)]
+pub struct RetryExecutor<E> {
+    policy: RetryPolicy,
+    classifier: Arc<dyn RetryErrorClassifier<E>>,
+    waiter: Arc<dyn RetryWaiter>,
+}
+
+impl<E> RetryExecutor<E> {
+    pub fn new(
+        policy: RetryPolicy,
+        classifier: Arc<dyn RetryErrorClassifier<E>>,
+        waiter: Arc<dyn RetryWaiter>,
+    ) -> Self {
+        Self {
+            policy,
+            classifier,
+            waiter,
+        }
+    }
+
+    pub async fn execute<T, F, Fut>(
+        &self,
+        mut operation: F,
+        cancellation: CancellationToken,
+    ) -> RetryOutcome<T, E>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<T, E>>,
+    {
+        let mut retry_attempt = 0;
+        loop {
+            if cancellation.is_cancelled() {
+                return RetryOutcome::Cancelled;
+            }
+
+            let error = match operation().await {
+                _ if cancellation.is_cancelled() => return RetryOutcome::Cancelled,
+                Ok(value) => return RetryOutcome::Success(value),
+                Err(error) => error,
+            };
+
+            let schedule = match self
+                .policy
+                .decide(retry_attempt, &error, self.classifier.as_ref())
+            {
+                RetryDecision::Stop => return RetryOutcome::Failure(error),
+                RetryDecision::Retry(schedule) => schedule,
+            };
+            retry_attempt = schedule.attempt;
+
+            if self.waiter.wait(schedule.delay, cancellation.clone()).await
+                == RetryWaitOutcome::Cancelled
+            {
+                return RetryOutcome::Cancelled;
+            }
+        }
+    }
+}
+
 impl RetryPolicy {
     /// Decide after a failed attempt. `retry_attempt` is the number of retries
     /// already scheduled, so zero represents failure of the initial request.
@@ -100,7 +183,43 @@ impl RetryPolicy {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::Cell, sync::Mutex};
+
     use super::*;
+
+    #[derive(Debug)]
+    struct RecordingWaiter {
+        outcome: RetryWaitOutcome,
+        delays: Mutex<Vec<Duration>>,
+    }
+
+    impl RetryWaiter for RecordingWaiter {
+        fn wait(&self, delay: Duration, _cancellation: CancellationToken) -> RetryWaitFuture<'_> {
+            self.delays.lock().unwrap().push(delay);
+            let outcome = self.outcome;
+            Box::pin(async move { outcome })
+        }
+    }
+
+    fn executor(
+        max_retries: usize,
+        wait_outcome: RetryWaitOutcome,
+    ) -> (RetryExecutor<AgentError>, Arc<RecordingWaiter>) {
+        let waiter = Arc::new(RecordingWaiter {
+            outcome: wait_outcome,
+            delays: Mutex::new(Vec::new()),
+        });
+        let policy = RetryPolicy {
+            max_retries,
+            base_delay: Duration::ZERO,
+            max_delay: Duration::ZERO,
+            ..RetryPolicy::default()
+        };
+        (
+            RetryExecutor::new(policy, Arc::new(StructuredErrorClassifier), waiter.clone()),
+            waiter,
+        )
+    }
 
     #[test]
     fn default_policy_follows_pi_backoff_and_budget() {
@@ -203,6 +322,121 @@ mod tests {
             RetryPolicy::default().decide(0, &permanent, &NativeClassifier),
             RetryDecision::Stop
         );
+    }
+
+    #[tokio::test]
+    async fn executor_retries_transient_failures_until_success() {
+        let (executor, waiter) = executor(3, RetryWaitOutcome::Elapsed);
+        let attempts = Cell::new(0);
+
+        let outcome = executor
+            .execute(
+                || {
+                    let attempt = attempts.get() + 1;
+                    attempts.set(attempt);
+                    async move {
+                        match attempt {
+                            1 | 2 => Err(AgentError::http(503, "service unavailable")),
+                            _ => Ok("done"),
+                        }
+                    }
+                },
+                CancellationToken::default(),
+            )
+            .await;
+
+        assert_eq!(outcome, RetryOutcome::Success("done"));
+        assert_eq!(attempts.get(), 3);
+        assert_eq!(
+            *waiter.delays.lock().unwrap(),
+            vec![Duration::ZERO, Duration::ZERO]
+        );
+    }
+
+    #[tokio::test]
+    async fn executor_fails_fast_on_non_retryable_errors() {
+        let (executor, waiter) = executor(3, RetryWaitOutcome::Elapsed);
+        let attempts = Cell::new(0);
+
+        let outcome = executor
+            .execute(
+                || {
+                    attempts.set(attempts.get() + 1);
+                    async { Err::<(), _>(AgentError::http(400, "bad request")) }
+                },
+                CancellationToken::default(),
+            )
+            .await;
+
+        assert!(
+            matches!(outcome, RetryOutcome::Failure(error) if error.kind() == AgentErrorKind::Http { status: 400 })
+        );
+        assert_eq!(attempts.get(), 1);
+        assert!(waiter.delays.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn executor_returns_the_last_error_when_budget_is_exhausted() {
+        let (executor, waiter) = executor(2, RetryWaitOutcome::Elapsed);
+        let attempts = Cell::new(0);
+
+        let outcome = executor
+            .execute(
+                || {
+                    attempts.set(attempts.get() + 1);
+                    async { Err::<(), _>(AgentError::http(503, "service unavailable")) }
+                },
+                CancellationToken::default(),
+            )
+            .await;
+
+        assert!(
+            matches!(outcome, RetryOutcome::Failure(error) if error.kind() == AgentErrorKind::Http { status: 503 })
+        );
+        assert_eq!(attempts.get(), 3);
+        assert_eq!(waiter.delays.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn cancellation_during_backoff_stops_without_another_attempt() {
+        let (executor, waiter) = executor(3, RetryWaitOutcome::Cancelled);
+        let attempts = Cell::new(0);
+
+        let outcome = executor
+            .execute(
+                || {
+                    attempts.set(attempts.get() + 1);
+                    async { Err::<(), _>(AgentError::http(503, "service unavailable")) }
+                },
+                CancellationToken::default(),
+            )
+            .await;
+
+        assert_eq!(outcome, RetryOutcome::Cancelled);
+        assert_eq!(attempts.get(), 1);
+        assert_eq!(waiter.delays.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn cancellation_before_start_never_runs_or_waits() {
+        let (executor, waiter) = executor(3, RetryWaitOutcome::Elapsed);
+        let attempts = Cell::new(0);
+        let cancellation = CancellationToken::default();
+        cancellation.cancel();
+
+        let outcome = executor
+            .execute(
+                || {
+                    attempts.set(attempts.get() + 1);
+                    async { Ok::<(), AgentError>(()) }
+                },
+                cancellation,
+            )
+            .await;
+
+        assert_eq!(outcome, RetryOutcome::Cancelled);
+        assert_eq!(attempts.get(), 0);
+        assert!(waiter.delays.lock().unwrap().is_empty());
     }
 
     #[test]

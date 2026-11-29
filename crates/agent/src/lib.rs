@@ -30,7 +30,8 @@ pub use message::{ChatMessage, MessagePart, MessageRole, ProviderMessage, Provid
 pub use provider::{AgentEventSink, AgentProvider, AgentStreamFuture};
 pub use request::AgentRequest;
 pub use retry::{
-    RetryDecision, RetryErrorClassifier, RetryPolicy, RetrySchedule, StructuredErrorClassifier,
+    RetryDecision, RetryErrorClassifier, RetryExecutor, RetryOutcome, RetryPolicy, RetrySchedule,
+    RetryWaitFuture, RetryWaitOutcome, RetryWaiter, StructuredErrorClassifier,
 };
 pub use run::{AgentContinuation, AgentRun, RunId, RunStatus, SessionId};
 pub use session::{AgentSession, SessionRestoreError, SessionSnapshot};
