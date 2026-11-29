@@ -4,3 +4,5 @@ pub mod agent;
 pub mod language;
 pub mod language_config;
 pub mod lsp;
+pub mod search;
+pub mod workspace;

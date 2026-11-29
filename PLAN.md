@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
-Last updated: 2026-11-28
-Current baseline: M10, M11.1/M11.2, and M12.1–M12.8 are complete; agent storage uses SeaORM SQLite at `~/.eggplant/ai/data.sqlite` by default
+Last updated: 2026-11-29
+Current baseline: M10, M11.1/M11.2, and M12.1–M12.8 are complete; M13 frontend boundaries and agent reliability are active
 
 ## Purpose
 
@@ -67,10 +67,11 @@ The complete context/action/binding table lives in [Key input, sequences, and hi
 
 ### Known gaps and limitations
 
-- Tools panel is hidden and remains a placeholder for future agent/search/file-info panels.
-- No new-file or Save As workflow.
-- No soft-wrap rendering or split views.
+- Split views and Save As are not implemented; explorer file creation and agent `create` are available.
 - Explicit keymap unbinding and advanced rule editing are not implemented; custom entries otherwise merge with defaults.
+- Agent tools remain limited to bounded `read`/`grep` and revision-safe `write`/`create`; shell, multi-file patches, LSP workspace edits, and Git mutations are deferred.
+- Automatic retry currently covers only failures before any provider event. Pi-style failed-turn retry after partial output, visible retry state, and exhaustive tool-handoff termination are planned in M14.
+- Context compaction remains deferred until real workloads justify it; current context policies report omission/capacity without summarizing history.
 
 ## Roadmap
 
@@ -607,6 +608,63 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 **Deferred:** measure real multi-turn/tool workloads before choosing summarization or compaction. Keep reasoning persistence, provider replay signatures, and compaction metadata as independently reviewed follow-ups.
 
 **M12 exit criteria:** users can chat inline with multi-turn provider context, watch the same session in the tool panel, use bounded read/grep tools, execute revision-checked edits and no-overwrite creation automatically, and restore finalized sessions while normal editing remains usable during provider/tool failure. No arbitrary shell, autonomous sub-agent, plugin host, or automatic Git mutation is required. Persistence is an independent storage slice, not a prerequisite for provider chat.
+
+## Fourth edition: frontend boundaries and reliable agent execution
+
+### Milestone 13: Separate application behavior from terminal presentation
+
+**Status: active.** Provider-round reliability has landed. The `app::agent` extraction is in review, with run execution, session runtime, persistence projection, immediate tools, and shared search/workspace capabilities implemented without terminal dependencies.
+
+**Goal:** make TUI the terminal presentation/interaction adapter while `app` owns UI-neutral workflows and ports. Preserve one Elm update loop and existing behavior; do not replace the global composition root with a service locator or introduce a universal `Feature`/`Service` trait.
+
+#### M13.1 — Resilient provider rounds
+
+- [x] Reject premature EOF instead of silently completing or executing queued tools.
+- [x] Preserve typed transport/HTTP errors, provider codes, `x-should-retry`, and `Retry-After` metadata rather than classifying display strings.
+- [x] Add pure retry budget/backoff decisions, typed classifier ports, and a cancellation-aware executor with explicit success/failure/cancelled outcomes.
+- [x] Add runtime-independent wake-on-cancellation and a Tokio waiter adapter.
+- [x] Retry transient failures and empty unterminated streams only before any provider event; honor bounded provider-requested delays and never duplicate partial output/tool calls.
+- [x] Keep already-cancelled runs from contacting providers.
+
+#### M13.2 — Extract UI-neutral agent behavior
+
+- [x] Move provider rounds, run progress, and retry safety to `app::agent` behind `AgentProvider` and consumer-sized tool ports.
+- [x] Move session runtime, editor context, finalized-record projection, and paginated transcript loading to `app::agent`.
+- [x] Move bounded `read`/`grep`, shared smart-case text search, workspace traversal, and ignore policy out of TUI.
+- [x] Keep terminal effect scheduling, concrete editor-tool registration, prompt/dialog/panel state, keymaps, and components in TUI.
+- [ ] Move exact-replacement and file-creation preparation behind application-owned requests/ports; keep `Model` only as a small composition adapter and retain fresh main-update validation.
+- [ ] Extract UI-neutral session-selection/provider workflows where they do not depend on modal or presentation state.
+- [ ] Separate generic application messages/effects and save/lifecycle policy from terminal input routing and rendering.
+- [ ] Split application and terminal/view state selectively rather than moving `Model` wholesale.
+- [ ] Move concrete OpenAI/SeaORM selection to the executable composition root so the TUI library need not depend on infrastructure adapters.
+- [ ] Add architecture checks preventing Ratatui/Crossterm in `app` and concrete infrastructure dependencies from leaking back into presentation.
+
+**M13 exit criteria:** headless application tests can exercise agent/session workflows without constructing a terminal; TUI owns presentation and interaction only; concrete providers/storage are selected at composition; all existing behavior and characterization tests remain green. No big-bang rewrite or cosmetic `Model` regrouping counts as completion.
+
+### Milestone 14: Reliable agent tool-call lifecycle
+
+**Status: next.** Build on M13's application boundary rather than adding more execution policy to TUI. Follow Pi's ordered assistant/tool lifecycle and session-level retry semantics without copying its extension/session-tree machinery.
+
+**Goal:** every accepted provider round and tool handoff has an explicit, observable terminal or continuation outcome, including cancellation and infrastructure failure.
+
+#### M14.1 — Total and observable tool handoffs
+
+- [ ] Represent tool execution with ordered, run-scoped call identity and explicit requested/running/completed transitions; preserve bounded output and current shared/exclusive concurrency rules.
+- [ ] Make main-thread handoff validation return typed outcomes instead of silent `Option::None` early exits. Every accepted call must produce a tool result, resume provider work, fail the run honestly, or cancel.
+- [ ] Separate provider retryable failures from tool validation/execution failures. Never repeat a mutation merely because its result or a later provider request failed.
+- [ ] Preserve fresh-context re-preparation, canonical paths, revisions, exact-match/no-overwrite checks, explicit-ID save/language sync, and stale-completion rejection.
+- [ ] Surface retry scheduling and tool lifecycle state without putting provider or I/O types into components.
+- [ ] Test failure at each handoff boundary, cancellation before/during/after execution, duplicate/stale events, consecutive read → write → read rounds, and save failures without false success.
+
+#### M14.2 — Pi-style failed-turn recovery
+
+- [ ] Extend retry beyond pristine rounds to failed assistant turns after partial text/thinking, while preventing duplicated visible output and provider history.
+- [ ] Preserve failed attempts for display/storage diagnostics but omit them from the next model projection, following Pi's recovery-attempt policy.
+- [ ] Keep retry budgets bounded and reset them after successful assistant rounds; preserve cancellation during provider work and backoff.
+- [ ] Classify premature terminal/stream failures structurally where available, keeping any textual compatibility fallback subordinate to typed provider metadata.
+- [ ] Prove recovery before and after tool rounds without re-executing completed exclusive mutations or accepting stale retry events.
+
+**M14 exit criteria:** transient provider failures recover without duplicate output or mutations; every accepted tool call reaches an explicit result/terminal state; cancellation and stale events remain safe; retry/tool state is visible in both Agent surfaces; deterministic fake-provider/editor tests cover the complete lifecycle.
 
 ## TBD — much later editions
 

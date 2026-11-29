@@ -43,6 +43,19 @@ pub trait AgentTool: std::fmt::Debug + Send + Sync {
     fn prepare(&self, call: &ToolCall, context: &ToolContext) -> Result<PreparedTool, ToolResult>;
 }
 
+#[derive(Debug)]
+struct ImmediateToolAdapter<T>(T);
+
+impl<T: app::agent::ImmediateTool> AgentTool for ImmediateToolAdapter<T> {
+    fn descriptor(&self) -> &ToolDescriptor {
+        self.0.descriptor()
+    }
+
+    fn prepare(&self, call: &ToolCall, context: &ToolContext) -> Result<PreparedTool, ToolResult> {
+        Ok(PreparedTool::Immediate(self.0.execute(call, context)))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolRegistryError(String);
 
@@ -98,8 +111,8 @@ impl ToolRegistry {
 
     pub fn standard() -> Self {
         Self::new([
-            Arc::new(super::tools::ReadTool::new()) as Arc<dyn AgentTool>,
-            Arc::new(super::tools::GrepTool::new()) as Arc<dyn AgentTool>,
+            Arc::new(ImmediateToolAdapter(super::tools::ReadTool::new())) as Arc<dyn AgentTool>,
+            Arc::new(ImmediateToolAdapter(super::tools::GrepTool::new())) as Arc<dyn AgentTool>,
             Arc::new(super::write::ExactReplacement::new()) as Arc<dyn AgentTool>,
             Arc::new(super::create::FileCreation::new()) as Arc<dyn AgentTool>,
         ])
@@ -279,8 +292,10 @@ mod tests {
         assert_eq!(result.status, ToolResultStatus::Error);
 
         let duplicate = ToolRegistry::new([
-            Arc::new(super::super::tools::ReadTool::new()) as Arc<dyn AgentTool>,
-            Arc::new(super::super::tools::ReadTool::new()) as Arc<dyn AgentTool>,
+            Arc::new(ImmediateToolAdapter(super::super::tools::ReadTool::new()))
+                as Arc<dyn AgentTool>,
+            Arc::new(ImmediateToolAdapter(super::super::tools::ReadTool::new()))
+                as Arc<dyn AgentTool>,
         ]);
         assert!(duplicate.is_err());
     }
