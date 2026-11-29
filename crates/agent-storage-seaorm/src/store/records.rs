@@ -375,7 +375,7 @@ pub(super) fn sqlite_i64(value: u64, field: &str) -> Result<i64, StorageError> {
     })
 }
 
-fn from_sqlite_u64(value: i64, field: &str) -> Result<u64, StorageError> {
+pub(super) fn from_sqlite_u64(value: i64, field: &str) -> Result<u64, StorageError> {
     u64::try_from(value).map_err(|_| {
         StorageError::Backend(format!("persisted {field} is not a nonnegative integer"))
     })

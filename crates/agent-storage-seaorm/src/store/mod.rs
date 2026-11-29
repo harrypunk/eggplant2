@@ -9,6 +9,7 @@ use sea_orm::DatabaseConnection;
 
 use crate::connection;
 
+mod compaction;
 mod read;
 mod records;
 mod search;

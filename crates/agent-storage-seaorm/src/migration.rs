@@ -11,6 +11,7 @@ const PROVIDER_CREDENTIALS_MIGRATION: &str = "m20261124_000002_create_agent_prov
 const PROVIDER_BASE_URL_MIGRATION: &str = "m20261124_000003_add_provider_base_url";
 const PROVIDER_SELECTED_MODEL_MIGRATION: &str = "m20261124_000004_add_provider_selected_model";
 const MODEL_CATALOGS_MIGRATION: &str = "m20261125_000005_create_agent_model_catalogs";
+const SESSION_COMPACTION_MIGRATION: &str = "m20261129_000006_create_agent_compactions";
 const MESSAGE_ATTEMPT_ERRORS_MIGRATION: &str = "m20261129_000006_add_message_attempt_errors";
 
 type Migration = for<'a> fn(&'a DatabaseTransaction) -> BoxFuture<'a, Result<(), DbErr>>;
@@ -27,6 +28,7 @@ const MIGRATIONS: &[(&str, Migration)] = &[
         provider_selected_model_migration,
     ),
     (MODEL_CATALOGS_MIGRATION, model_catalogs_migration),
+    (SESSION_COMPACTION_MIGRATION, session_compaction_migration),
     (
         MESSAGE_ATTEMPT_ERRORS_MIGRATION,
         message_attempt_errors_migration,
@@ -100,6 +102,12 @@ fn message_attempt_errors_migration(
     transaction: &DatabaseTransaction,
 ) -> BoxFuture<'_, Result<(), DbErr>> {
     Box::pin(add_message_attempt_errors(transaction))
+}
+
+fn session_compaction_migration(
+    transaction: &DatabaseTransaction,
+) -> BoxFuture<'_, Result<(), DbErr>> {
+    Box::pin(create_agent_compactions(transaction))
 }
 
 async fn create_agent_storage<C: ConnectionTrait>(db: &C) -> Result<(), DbErr> {
@@ -265,6 +273,42 @@ async fn add_message_attempt_errors<C: ConnectionTrait>(db: &C) -> Result<(), Db
             .table("agent_messages")
             .add_column(text("attempt_error").null())
             .to_owned(),
+    )
+    .await
+}
+
+async fn create_agent_compactions<C: ConnectionTrait>(db: &C) -> Result<(), DbErr> {
+    execute(
+        db,
+        Table::create()
+            .table("agent_compactions")
+            .if_not_exists()
+            .col(big_integer("id").primary_key().auto_increment())
+            .col(text("session_id"))
+            .col(big_integer("created_at"))
+            .col(text("reason"))
+            .col(text("summary"))
+            .col(big_integer("first_kept_run").null())
+            .col(big_integer("tokens_before"))
+            .col(big_integer("retained_tokens"))
+            .foreign_key(
+                ForeignKey::create()
+                    .from("agent_compactions", "session_id")
+                    .to("agent_sessions", "id")
+                    .on_delete(ForeignKeyAction::Cascade),
+            )
+            .to_owned(),
+    )
+    .await?;
+    execute_indexes(
+        db,
+        [Index::create()
+            .name("idx_agent_compactions_session_latest")
+            .table("agent_compactions")
+            .col("session_id")
+            .col("id")
+            .to_owned()]
+        .into_iter(),
     )
     .await
 }
