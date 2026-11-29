@@ -28,6 +28,7 @@ pub struct AgentSession {
     run: Option<AgentRun>,
     messages: Vec<ChatMessage>,
     tool_events: Vec<ToolEvent>,
+    retry_fresh_attempt: bool,
     usage: TokenUsage,
     latest_usage: Option<TokenUsage>,
     latest_usage_run: Option<RunId>,
@@ -64,6 +65,7 @@ impl AgentSession {
             run,
             messages: messages.into_iter().skip(message_skip).collect(),
             tool_events: tool_events.into_iter().skip(tool_skip).collect(),
+            retry_fresh_attempt: false,
             usage: TokenUsage::default(),
             latest_usage: None,
             latest_usage_run: None,
@@ -87,7 +89,7 @@ impl AgentSession {
             .iter()
             .any(|part| matches!(part, MessagePart::Error(_)))
         {
-            append_part(message, MessagePart::Error(error));
+            append_error(message, error);
         }
     }
 
@@ -98,6 +100,7 @@ impl AgentSession {
         }
         self.next_id = self.next_id.wrapping_add(1);
         self.retry = None;
+        self.retry_fresh_attempt = false;
         let id = RunId(self.next_id);
         self.push(ChatMessage {
             role: MessageRole::User,
@@ -139,10 +142,11 @@ impl AgentSession {
     }
 
     fn ensure_assistant_message(&mut self, id: RunId) -> &mut ChatMessage {
-        if !self
-            .messages
-            .iter()
-            .any(|message| message.run_id == id && message.role == MessageRole::Assistant)
+        if self.retry_fresh_attempt
+            || !self
+                .messages
+                .iter()
+                .any(|message| message.run_id == id && message.role == MessageRole::Assistant)
         {
             self.push(ChatMessage {
                 role: MessageRole::Assistant,
@@ -151,6 +155,7 @@ impl AgentSession {
                 parts: Vec::new(),
             });
         }
+        self.retry_fresh_attempt = false;
         self.messages
             .iter_mut()
             .rev()
@@ -163,11 +168,34 @@ impl AgentSession {
     }
 
     pub fn fail(&mut self, id: RunId, error: String) -> bool {
+        self.retry_fresh_attempt = false;
         let Some(message) = self.assistant_message(id) else {
             return false;
         };
-        append_part(message, MessagePart::Error(error.clone()));
+        append_error(message, error.clone());
         self.finish(id, RunStatus::Failed(error))
+    }
+
+    /// Preserve a failed attempt for diagnostics and start fresh content on retry.
+    pub fn fail_attempt(&mut self, id: RunId, error: String) -> bool {
+        if !self
+            .run
+            .as_ref()
+            .is_some_and(|run| run.id == id && run.status.is_running())
+        {
+            return false;
+        }
+        let Some(message) = self
+            .messages
+            .iter_mut()
+            .rev()
+            .find(|message| message.run_id == id && message.role == MessageRole::Assistant)
+        else {
+            return true;
+        };
+        append_error(message, error);
+        self.retry_fresh_attempt = true;
+        true
     }
 
     pub fn cancel(&mut self) -> bool {
@@ -211,8 +239,13 @@ impl AgentSession {
                 let user = turn
                     .iter()
                     .find(|message| message.role == MessageRole::User)?;
-                let answer = turn.iter().find(|message| {
-                    message.role == MessageRole::Assistant && !message.text.is_empty()
+                let answer = turn.iter().rev().find(|message| {
+                    message.role == MessageRole::Assistant
+                        && !message.text.is_empty()
+                        && !message
+                            .parts()
+                            .iter()
+                            .any(|part| matches!(part, MessagePart::Error(_)))
                 })?;
                 let (tool_calls, tool_results) = self
                     .tool_events
@@ -362,6 +395,13 @@ impl AgentSession {
     pub fn tool_events(&self) -> &[ToolEvent] {
         &self.tool_events
     }
+}
+
+fn append_error(message: &mut ChatMessage, error: String) {
+    if matches!(message.parts.last(), Some(MessagePart::Error(current)) if current == &error) {
+        return;
+    }
+    message.parts.push(MessagePart::Error(error));
 }
 
 fn append_part(message: &mut ChatMessage, part: MessagePart) {

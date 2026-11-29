@@ -72,6 +72,27 @@ impl ChatMessage {
         &self.parts
     }
 
+    pub fn error(&self) -> Option<&str> {
+        self.parts.iter().rev().find_map(|part| match part {
+            MessagePart::Error(error) => Some(error.as_str()),
+            _ => None,
+        })
+    }
+
+    /// Rehydrate answer text and an optional failed-attempt diagnostic.
+    pub fn restored_with_error(
+        role: MessageRole,
+        run_id: RunId,
+        text: String,
+        error: Option<String>,
+    ) -> Self {
+        let mut message = Self::restored(role, run_id, text);
+        if let Some(error) = error {
+            message.parts.push(MessagePart::Error(error));
+        }
+        message
+    }
+
     /// Rehydrate answer-only display text without inventing reasoning content.
     pub fn restored(role: MessageRole, run_id: RunId, text: String) -> Self {
         let parts = match role {

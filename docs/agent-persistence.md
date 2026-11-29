@@ -87,6 +87,7 @@ Unique `(session_id, run_number)` and index `session_id`.
 - `sequence`
 - `role`
 - `text`
+- optional `attempt_error` for a failed attempt within an otherwise recovered run
 - `created_at`
 
 Unique `(session_id, sequence)` and index `(run_id, sequence)` for ordered, batched transcript loading.

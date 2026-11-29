@@ -1,4 +1,4 @@
-use crate::{AgentContinuation, RetrySchedule, TokenUsage, ToolCall, ToolResult};
+use crate::{AgentContinuation, AgentError, RetrySchedule, TokenUsage, ToolCall, ToolResult};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentEvent {
@@ -11,6 +11,8 @@ pub enum AgentEvent {
     ToolResults(Vec<ToolResult>),
     Usage(TokenUsage),
     RetryScheduled(RetrySchedule),
+    /// A failed provider attempt that may be retried; not a terminal run failure.
+    AttemptFailed(AgentError),
     MainThreadToolRequested {
         call: ToolCall,
         continuation: AgentContinuation,

@@ -262,6 +262,10 @@ impl AgentRuntime {
                 self.session.schedule_retry(run_id, schedule);
                 AgentApplyOutcome::None
             }
+            AgentEvent::AttemptFailed(error) => {
+                self.session.fail_attempt(run_id, error.into_message());
+                AgentApplyOutcome::None
+            }
             AgentEvent::Complete => {
                 self.session.complete(run_id);
                 AgentApplyOutcome::None

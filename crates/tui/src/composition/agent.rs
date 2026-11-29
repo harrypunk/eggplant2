@@ -346,6 +346,7 @@ mod tests {
                         sequence: sequence as u64,
                         role,
                         text: format!("{text}-{id}"),
+                        error: None,
                         created_at: updated_at,
                     })
                     .collect(),

@@ -32,6 +32,8 @@ pub struct MessageRecord {
     pub sequence: u64,
     pub role: MessageRole,
     pub text: String,
+    /// Failed-attempt diagnostic, independent of the run's terminal status.
+    pub error: Option<String>,
     pub created_at: i64,
 }
 
@@ -84,6 +86,7 @@ impl FinalizedRun {
                 .into_iter()
                 .map(|message| MessageRecord {
                     text: bound_text(message.text, 64 * 1024),
+                    error: message.error.map(|error| bound_text(error, 4 * 1024)),
                     ..message
                 })
                 .collect(),

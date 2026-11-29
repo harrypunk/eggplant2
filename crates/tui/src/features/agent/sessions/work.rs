@@ -399,6 +399,7 @@ mod tests {
             sequence: sequence as u64,
             role,
             text: text.to_string(),
+            error: None,
             created_at: updated_at,
         })
         .collect();

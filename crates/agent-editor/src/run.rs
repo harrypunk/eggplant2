@@ -40,7 +40,7 @@ pub struct ProviderRound {
 
 pub enum RoundTerminal {
     Complete,
-    Failed(String),
+    Failed(AgentError),
 }
 
 struct RoundFailure {
@@ -60,11 +60,11 @@ fn forward_event(emit: &SharedEventSink<'_>, event: AgentEvent) {
 }
 
 #[derive(Debug)]
-struct PreEventClassifier(StructuredErrorClassifier);
+struct AttemptClassifier(StructuredErrorClassifier);
 
-impl RetryErrorClassifier<Box<RoundFailure>> for PreEventClassifier {
+impl RetryErrorClassifier<Box<RoundFailure>> for AttemptClassifier {
     fn is_retryable(&self, failure: &Box<RoundFailure>) -> bool {
-        !failure.round.observed_event && self.0.is_retryable(&failure.error)
+        self.0.is_retryable(&failure.error)
     }
 
     fn retry_after(&self, failure: &Box<RoundFailure>) -> Option<std::time::Duration> {
@@ -113,9 +113,16 @@ impl ProviderRound {
                     },
                     None,
                 ),
-                AgentEvent::Failed(error) => (
+                AgentEvent::AttemptFailed(error) => (
                     Self {
                         terminal: Some(RoundTerminal::Failed(error)),
+                        ..self
+                    },
+                    None,
+                ),
+                AgentEvent::Failed(error) => (
+                    Self {
+                        terminal: Some(RoundTerminal::Failed(AgentError::provider(error))),
                         ..self
                     },
                     None,
@@ -137,13 +144,19 @@ impl ProviderRound {
 
     fn finish(self, result: Result<(), AgentError>) -> Result<Self, Box<RoundFailure>> {
         match result {
-            // EOF without an explicit terminal event is a failed attempt, never success.
-            Ok(()) if self.terminal.is_none() => Err(Box::new(RoundFailure {
-                error: AgentError::incomplete_stream("provider stream ended before completion"),
-                round: self,
-            })),
-            Ok(()) => Ok(self),
             Err(error) => Err(Box::new(RoundFailure { error, round: self })),
+            Ok(()) => match &self.terminal {
+                Some(RoundTerminal::Failed(error)) => Err(Box::new(RoundFailure {
+                    error: error.clone(),
+                    round: self,
+                })),
+                Some(RoundTerminal::Complete) => Ok(self),
+                // EOF without an explicit terminal event is a failed attempt, never success.
+                None => Err(Box::new(RoundFailure {
+                    error: AgentError::incomplete_stream("provider stream ended before completion"),
+                    round: self,
+                })),
+            },
         }
     }
 }
@@ -179,7 +192,7 @@ impl RunProgress {
             .err()
             .map(|error| error.into_message())
             .or(match terminal {
-                Some(RoundTerminal::Failed(error)) => Some(error),
+                Some(RoundTerminal::Failed(error)) => Some(error.into_message()),
                 Some(RoundTerminal::Complete) => None,
                 None if cancelled => None,
                 None => Some("provider stream ended before completion".to_string()),
@@ -373,7 +386,11 @@ impl AgentRun {
                 }),
             )
             .await;
-        round.finish(result)
+        let outcome = round.finish(result);
+        if let Err(failure) = &outcome {
+            forward_event(&emit, AgentEvent::AttemptFailed(failure.error.clone()));
+        }
+        outcome
     }
 
     async fn stream_round(
@@ -387,7 +404,7 @@ impl AgentRun {
         let on_retry = move |schedule| {
             forward_event(&retry_events, AgentEvent::RetryScheduled(schedule));
         };
-        let classifier = PreEventClassifier(StructuredErrorClassifier);
+        let classifier = AttemptClassifier(StructuredErrorClassifier);
         let outcome = self
             .retry
             .execute(

@@ -109,6 +109,7 @@ fn message_records(
             sequence: sequence as u64,
             role: message.role,
             text: message.text.clone(),
+            error: message.error().map(str::to_string),
             created_at: match message.role {
                 MessageRole::User => started,
                 MessageRole::Assistant => now,
@@ -238,7 +239,14 @@ pub async fn load_session_page(
     let messages = pages
         .into_iter()
         .flat_map(|page| page.messages)
-        .map(|message| ChatMessage::restored(message.role, message.run_id, message.text))
+        .map(|message| {
+            ChatMessage::restored_with_error(
+                message.role,
+                message.run_id,
+                message.text,
+                message.error,
+            )
+        })
         .collect();
     Ok(LoadedSession {
         snapshot: SessionSnapshot {

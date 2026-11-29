@@ -45,6 +45,7 @@ fn finalized_run(id: &str, run_id: RunId, updated_at: i64) -> FinalizedRun {
                 sequence: 0,
                 role: MessageRole::User,
                 text: "find alpha".to_string(),
+                error: None,
                 created_at: updated_at - 1,
             },
             MessageRecord {
@@ -53,6 +54,7 @@ fn finalized_run(id: &str, run_id: RunId, updated_at: i64) -> FinalizedRun {
                 sequence: 1,
                 role: MessageRole::Assistant,
                 text: "alpha done".to_string(),
+                error: None,
                 created_at: updated_at,
             },
         ],

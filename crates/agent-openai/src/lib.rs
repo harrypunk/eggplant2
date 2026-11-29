@@ -323,7 +323,11 @@ fn decode_events(decoder: &mut SseDecoder, data: &[u8]) -> Vec<AgentEvent> {
         return Vec::new();
     };
     if let Some(message) = value["error"]["message"].as_str() {
-        return vec![AgentEvent::Failed(bounded(message))];
+        let error = AgentError::provider(bounded(message));
+        let error = value["error"]["code"]
+            .as_str()
+            .map_or(error.clone(), |code| error.with_provider_code(code));
+        return vec![AgentEvent::AttemptFailed(error)];
     }
     if let Some(usage) = decode_usage(&value) {
         return vec![AgentEvent::Usage(usage)];
@@ -331,9 +335,9 @@ fn decode_events(decoder: &mut SseDecoder, data: &[u8]) -> Vec<AgentEvent> {
     let choice = &value["choices"][0];
     if choice["finish_reason"].as_str() == Some("length") {
         std::mem::take(&mut decoder.pending);
-        return vec![AgentEvent::Failed(
-            "OpenAI response stopped for length".to_string(),
-        )];
+        return vec![AgentEvent::AttemptFailed(AgentError::invalid_response(
+            "OpenAI response stopped for length",
+        ))];
     }
     if let Some(calls) = choice["delta"]["tool_calls"].as_array() {
         for (position, call) in calls.iter().enumerate() {
@@ -557,7 +561,9 @@ mod tests {
         assert_eq!(
             events,
             vec![
-                AgentEvent::Failed("OpenAI response stopped for length".to_string()),
+                AgentEvent::AttemptFailed(AgentError::invalid_response(
+                    "OpenAI response stopped for length",
+                )),
                 AgentEvent::Complete,
             ]
         );
@@ -570,15 +576,17 @@ mod tests {
         let mut decoder = SseDecoder::default();
         assert_eq!(
             decode_events(&mut decoder, length),
-            vec![AgentEvent::Failed(
-                "OpenAI response stopped for length".to_string()
-            )]
+            vec![AgentEvent::AttemptFailed(AgentError::invalid_response(
+                "OpenAI response stopped for length",
+            ))]
         );
 
         let error = br#"{"error":{"message":"invalid request"}}"#;
         assert_eq!(
             decode_events(&mut decoder, error),
-            vec![AgentEvent::Failed("invalid request".to_string())]
+            vec![AgentEvent::AttemptFailed(AgentError::provider(
+                "invalid request"
+            ))]
         );
     }
 

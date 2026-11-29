@@ -1706,7 +1706,10 @@ mod tests {
                         }
                         1 => {
                             self.seen.lock().unwrap().extend(request.history.clone());
-                            Err(eggplant_agent::AgentError::http(503, "temporary failure"))
+                            on_event(AgentEvent::TextDelta("partial follow-up".to_string()));
+                            Err(eggplant_agent::AgentError::transport(
+                                "temporary stream failure",
+                            ))
                         }
                         _ => {
                             self.seen.lock().unwrap().extend(request.history.clone());
@@ -1745,6 +1748,12 @@ mod tests {
         assert_eq!(saves, vec![buffer]);
         assert_eq!(requests.load(std::sync::atomic::Ordering::Relaxed), 3);
         assert_eq!(model.agent.session().tool_events().len(), 1);
+        assert_eq!(model.agent.session().messages().len(), 3);
+        assert_eq!(
+            model.agent.session().messages()[1].text,
+            "partial follow-up"
+        );
+        assert_eq!(model.agent.session().messages()[2].text, "write resolved");
         assert_eq!(
             model.editor.buffer_text_snapshot(buffer).unwrap().text,
             "after"

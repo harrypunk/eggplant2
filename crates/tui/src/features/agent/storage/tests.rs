@@ -236,6 +236,59 @@ fn stored_transcript_rehydrates_through_pages_and_continues_run_ids() {
 }
 
 #[test]
+fn failed_attempt_diagnostics_survive_storage_and_restore() {
+    let (store, _directory) = crate::test_utils::session_store();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let mut source = AgentRuntime::default();
+            let run = source
+                .begin("fix main.rs".to_string(), None, 10)
+                .unwrap()
+                .id;
+            source.session_mut().append_delta(run, "partial");
+            source
+                .session_mut()
+                .fail_attempt(run, "stream failed".to_string());
+            source.session_mut().append_delta(run, "recovered");
+            source.session_mut().complete(run);
+            let record = ready(&source, 20);
+            assert_eq!(record.messages[1].error.as_deref(), Some("stream failed"));
+            store
+                .finalize_run(record, CancellationToken::default())
+                .await
+                .unwrap();
+
+            let loaded = load_session(
+                store.as_ref(),
+                source.session().id().clone(),
+                CancellationToken::default(),
+            )
+            .await
+            .unwrap();
+            let mut restored = AgentRuntime::default();
+            restored
+                .restore_session(loaded.snapshot, loaded.created_at, loaded.title)
+                .unwrap();
+
+            assert_eq!(restored.session().messages().len(), 3);
+            assert_eq!(
+                restored.session().messages()[1].error(),
+                Some("stream failed")
+            );
+            assert_eq!(restored.session().messages()[2].text, "recovered");
+            assert!(
+                restored
+                    .provider_history()
+                    .iter()
+                    .all(|message| !message.content.contains("partial"))
+            );
+        });
+}
+
+#[test]
 fn stale_storage_completion_does_not_change_the_newer_run() {
     let mut model = Model::default();
     let session_id = model.agent.session().id().clone();

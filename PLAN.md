@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10, M11.1/M11.2, M12, M13, and M14.1–M14.3 are complete; M14.4 is next; M15 remains deferred; M16 defines compaction and M17 defines a minimal headless test/debug consumer
+Current baseline: M10, M11.1/M11.2, M12, M13, and M14 are complete; M15 remains deferred; M16 defines compaction and M17 defines a minimal headless test/debug consumer
 
 ## Purpose
 
@@ -70,7 +70,7 @@ The complete context/action/binding table lives in [Key input, sequences, and hi
 - Split views and Save As are not implemented; explorer file creation and agent `create` are available.
 - Explicit keymap unbinding and advanced rule editing are not implemented; custom entries otherwise merge with defaults.
 - Agent tools remain limited to bounded `read`/`grep` and revision-safe `edit`/`write`/`create`; shell, multi-file patches, LSP workspace edits, and Git mutations are deferred.
-- Retry lifecycle and visible scheduling are implemented in M14.1; Pi-style failed-turn retry after partial output remains planned in M14.4.
+- Retry lifecycle, visible scheduling, and failed-turn recovery after partial output are implemented in M14.
 - Context compaction is planned in M16; current context policies report omission/capacity without summarizing history.
 
 ## Roadmap
@@ -643,7 +643,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 14: Reliable agent tool-call lifecycle
 
-**Status: M14.1–M14.3 are complete; M14.4 is next.** Tool handoffs, recovery, action-oriented instructions, and neutral tool-package contracts are implemented. The standalone-document jump-history panic is fixed and covered by deterministic and live consecutive-create/write workflows. Empty existing files now support revision-checked in-place initialization; live run 46 performed only a successful empty-anchor write. Provider instructions explicitly prohibit imaginary tool activity, descriptors contribute tool-specific guidance, and completed cross-run tool evidence is replayed. Exact `edit` and delegated full-file `write` share one revision-checked pipeline. Live run 54 edited a file in a clean session; run 55 restored the previously contaminated session and completed a real read/edit.
+**Status: complete.** Tool handoffs, action-oriented instructions, neutral tool-package contracts, and failed-turn recovery are implemented. Failed partial/thinking attempts remain visible and durable without entering later provider answers; retries are typed, bounded, cancellation-aware, and do not replay completed mutations. Earlier live fixes cover empty-file writes, consecutive creation, clean sessions, and restored-session edits.
 
 **Goal:** every accepted provider round and tool handoff has an explicit, observable terminal or continuation outcome, including cancellation and infrastructure failure. Build on M13's application boundary and follow Pi's ordered lifecycle without copying its extension/session-tree machinery.
 
@@ -679,11 +679,13 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 #### M14.4 — Pi-style failed-turn recovery
 
-- [ ] Extend retry beyond pristine rounds to failed assistant turns after partial text/thinking, while preventing duplicated visible output and provider history.
-- [ ] Preserve failed attempts for display/storage diagnostics but omit them from the next model projection, following Pi's recovery-attempt policy.
-- [ ] Keep retry budgets bounded and reset them after successful assistant rounds; preserve cancellation during provider work and backoff.
-- [ ] Classify premature terminal/stream failures structurally where available, keeping any textual compatibility fallback subordinate to typed provider metadata.
-- [ ] Prove recovery before and after tool rounds without re-executing completed exclusive mutations or accepting stale retry events.
+**Status: complete.** Typed attempt failures, fresh retry content, durable diagnostics, and successful-only history projection are implemented and verified.
+
+- [x] Extend retry beyond pristine rounds to failed assistant turns after partial text/thinking, while preventing duplicated visible output and provider history.
+- [x] Preserve failed attempts for display/storage diagnostics but omit them from the next model projection, following Pi's recovery-attempt policy.
+- [x] Keep retry budgets bounded and reset them after successful assistant rounds; preserve cancellation during provider work and backoff.
+- [x] Classify premature terminal/stream failures structurally where available, keeping any textual compatibility fallback subordinate to typed provider metadata.
+- [x] Prove recovery before and after tool rounds without re-executing completed exclusive mutations or accepting stale retry events.
 
 **M14 exit criteria:** prompts requesting workspace changes reliably lead to appropriate tool invocation while explanation-only questions remain text-only; transient provider failures recover without duplicate output or mutations; every accepted tool call reaches an explicit result/terminal state; cancellation and stale events remain safe; retry/tool state is visible in both Agent surfaces; deterministic fake-provider/editor tests cover the complete lifecycle.
 

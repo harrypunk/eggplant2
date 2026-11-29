@@ -88,6 +88,39 @@ fn tool_results_match_their_run_and_survive_cancellation() {
 }
 
 #[test]
+fn retry_preserves_failed_attempt_but_projects_only_successful_content() {
+    let mut session = AgentSession::default();
+    let run = session.begin("fix main.rs".to_string()).unwrap();
+    session.append_thinking_delta(run, "first plan");
+    session.append_delta(run, "partial");
+
+    assert!(session.fail_attempt(run, "stream failed".to_string()));
+    session.append_delta(run, "recovered");
+    session.complete(run);
+
+    assert_eq!(session.messages().len(), 3);
+    let failed = &session.messages()[1];
+    assert_eq!(failed.text, "partial");
+    assert_eq!(
+        failed.parts(),
+        &[
+            MessagePart::Thinking("first plan".to_string()),
+            MessagePart::Answer("partial".to_string()),
+            MessagePart::Error("stream failed".to_string()),
+        ]
+    );
+    assert_eq!(session.messages()[2].text, "recovered");
+    assert_eq!(
+        session.provider_history(),
+        vec![
+            ProviderMessage::user("fix main.rs".to_string()),
+            ProviderMessage::assistant("recovered".to_string(), Vec::new()),
+        ]
+    );
+    assert!(!session.fail_attempt(run, "stale".to_string()));
+}
+
+#[test]
 fn pending_tool_identity_is_bound_to_an_active_run_and_call() {
     let mut session = AgentSession::default();
     let run = session.begin("change".to_string()).unwrap();

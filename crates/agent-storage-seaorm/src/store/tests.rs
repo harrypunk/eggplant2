@@ -41,6 +41,7 @@ fn finalized(session: &str, run_number: u64, updated_at: i64) -> FinalizedRun {
                 sequence: 0,
                 role: MessageRole::User,
                 text: format!("Alpha prompt run {run_number}"),
+                error: None,
                 created_at: updated_at - 2,
             },
             MessageRecord {
@@ -49,6 +50,7 @@ fn finalized(session: &str, run_number: u64, updated_at: i64) -> FinalizedRun {
                 sequence: 1,
                 role: MessageRole::Assistant,
                 text: format!("alpha answer run {run_number}"),
+                error: None,
                 created_at: updated_at - 1,
             },
             MessageRecord {
@@ -57,6 +59,7 @@ fn finalized(session: &str, run_number: u64, updated_at: i64) -> FinalizedRun {
                 sequence: 2,
                 role: MessageRole::Assistant,
                 text: "done".to_string(),
+                error: None,
                 created_at: updated_at,
             },
         ],

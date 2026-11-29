@@ -172,7 +172,9 @@ fn prior_history_and_current_prompt_survive_the_first_tool_round() {
 enum FirstAttempt {
     HttpFailure,
     EmptyEof,
+    PartialEof,
     FailureAfterText,
+    InvalidAfterText,
 }
 
 #[derive(Debug)]
@@ -198,9 +200,19 @@ impl AgentProvider for RetryProvider {
                         return Err(AgentError::http(503, "service unavailable"));
                     }
                     FirstAttempt::EmptyEof => return Ok(()),
+                    FirstAttempt::PartialEof => {
+                        on_event(AgentEvent::TextDelta("partial".to_string()));
+                        return Ok(());
+                    }
                     FirstAttempt::FailureAfterText => {
                         on_event(AgentEvent::TextDelta("partial".to_string()));
                         return Err(AgentError::transport("stream failed"));
+                    }
+                    FirstAttempt::InvalidAfterText => {
+                        on_event(AgentEvent::TextDelta("partial".to_string()));
+                        on_event(AgentEvent::AttemptFailed(AgentError::invalid_response(
+                            "invalid response",
+                        )));
                     }
                 }
             }
@@ -251,6 +263,7 @@ async fn retries_http_failure_before_any_provider_event() {
     assert_eq!(
         events,
         vec![
+            AgentEvent::AttemptFailed(AgentError::http(503, "service unavailable")),
             AgentEvent::RetryScheduled(eggplant_agent::RetrySchedule {
                 attempt: 1,
                 max_retries: 3,
@@ -270,6 +283,9 @@ async fn retries_empty_stream_that_ends_before_completion() {
     assert_eq!(
         events,
         vec![
+            AgentEvent::AttemptFailed(AgentError::incomplete_stream(
+                "provider stream ended before completion"
+            )),
             AgentEvent::RetryScheduled(eggplant_agent::RetrySchedule {
                 attempt: 1,
                 max_retries: 3,
@@ -282,15 +298,60 @@ async fn retries_empty_stream_that_ends_before_completion() {
 }
 
 #[tokio::test]
-async fn never_retries_after_provider_events_were_emitted() {
+async fn retries_transient_failure_after_partial_text() {
     let (events, attempts) = drive_retry(FirstAttempt::FailureAfterText).await;
+
+    assert_eq!(attempts, 2);
+    assert_eq!(
+        events,
+        vec![
+            AgentEvent::TextDelta("partial".to_string()),
+            AgentEvent::AttemptFailed(AgentError::transport("stream failed")),
+            AgentEvent::RetryScheduled(eggplant_agent::RetrySchedule {
+                attempt: 1,
+                max_retries: 3,
+                delay: Duration::ZERO,
+            }),
+            AgentEvent::TextDelta("recovered".to_string()),
+            AgentEvent::Complete,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn retries_partial_stream_that_ends_before_completion() {
+    let (events, attempts) = drive_retry(FirstAttempt::PartialEof).await;
+
+    assert_eq!(attempts, 2);
+    assert_eq!(
+        events,
+        vec![
+            AgentEvent::TextDelta("partial".to_string()),
+            AgentEvent::AttemptFailed(AgentError::incomplete_stream(
+                "provider stream ended before completion"
+            )),
+            AgentEvent::RetryScheduled(eggplant_agent::RetrySchedule {
+                attempt: 1,
+                max_retries: 3,
+                delay: Duration::ZERO,
+            }),
+            AgentEvent::TextDelta("recovered".to_string()),
+            AgentEvent::Complete,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn nonretryable_typed_failure_after_partial_text_stops_immediately() {
+    let (events, attempts) = drive_retry(FirstAttempt::InvalidAfterText).await;
 
     assert_eq!(attempts, 1);
     assert_eq!(
         events,
         vec![
             AgentEvent::TextDelta("partial".to_string()),
-            AgentEvent::Failed("stream failed".to_string()),
+            AgentEvent::AttemptFailed(AgentError::invalid_response("invalid response")),
+            AgentEvent::Failed("invalid response".to_string()),
         ]
     );
 }

@@ -12,6 +12,7 @@ pub struct Model {
     pub sequence: i64,
     pub role: String,
     pub text: String,
+    pub attempt_error: Option<String>,
     pub created_at: i64,
 }
 

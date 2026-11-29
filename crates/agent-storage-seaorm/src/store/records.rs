@@ -60,6 +60,7 @@ pub(super) fn message_active(
         session_id,
         role,
         text,
+        error,
         created_at,
         ..
     } = message;
@@ -70,6 +71,7 @@ pub(super) fn message_active(
         sequence: Set(sequence),
         role: Set(role_name(role).to_string()),
         text: Set(text),
+        attempt_error: Set(error),
         created_at: Set(created_at),
     })
 }
@@ -177,6 +179,7 @@ pub(super) fn message_record(
         sequence: from_sqlite_u64(message.sequence, "message sequence")?,
         role: parse_role(message.role)?,
         text: message.text,
+        error: message.attempt_error,
         created_at: message.created_at,
     })
 }
