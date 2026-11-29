@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10, M11.1/M11.2, M12, M13, and M14.1–M14.3 are complete; M14.4 is next; broader shell separation is deferred to M15
+Current baseline: M10, M11.1/M11.2, M12, M13, and M14.1–M14.3 are complete; M14.4 is next; M15 remains deferred; M16 defines compaction and M17 defines a minimal headless test/debug consumer
 
 ## Purpose
 
@@ -69,9 +69,9 @@ The complete context/action/binding table lives in [Key input, sequences, and hi
 
 - Split views and Save As are not implemented; explorer file creation and agent `create` are available.
 - Explicit keymap unbinding and advanced rule editing are not implemented; custom entries otherwise merge with defaults.
-- Agent tools remain limited to bounded `read`/`grep` and revision-safe `write`/`create`; shell, multi-file patches, LSP workspace edits, and Git mutations are deferred.
-- Automatic retry currently covers only failures before any provider event. Pi-style failed-turn retry after partial output, visible retry state, and exhaustive tool-handoff termination are planned in M14.
-- Context compaction remains deferred until real workloads justify it; current context policies report omission/capacity without summarizing history.
+- Agent tools remain limited to bounded `read`/`grep` and revision-safe `edit`/`write`/`create`; shell, multi-file patches, LSP workspace edits, and Git mutations are deferred.
+- Retry lifecycle and visible scheduling are implemented in M14.1; Pi-style failed-turn retry after partial output remains planned in M14.4.
+- Context compaction is planned in M16; current context policies report omission/capacity without summarizing history.
 
 ## Roadmap
 
@@ -605,7 +605,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 - [x] Add optional `TokenEstimator` and `ContextCapacity` interfaces, propagate provider metadata and measured usage into projections, and keep unknown token counts explicit. Follow-up tool history remains complete even when over capacity.
 - [x] Use measured token usage and explicit model-capacity metadata to bound requests deterministically, with visible truncation/omission policy rather than silently deleting durable history or overflowing the model. Supply a production Pi-style estimator and surface omission/capacity status to the user.
 
-**Deferred:** measure real multi-turn/tool workloads before choosing summarization or compaction. Keep reasoning persistence, provider replay signatures, and compaction metadata as independently reviewed follow-ups.
+**Follow-up:** M16 adds compaction after real multi-turn/tool workloads. Reasoning persistence, provider replay signatures, and compaction metadata remain independently reviewed boundaries.
 
 **M12 exit criteria:** users can chat inline with multi-turn provider context, watch the same session in the tool panel, use bounded read/grep tools, execute revision-checked edits and no-overwrite creation automatically, and restore finalized sessions while normal editing remains usable during provider/tool failure. No arbitrary shell, autonomous sub-agent, plugin host, or automatic Git mutation is required. Persistence is an independent storage slice, not a prerequisite for provider chat.
 
@@ -689,7 +689,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 15: Application shell separation
 
-**Status: deferred.** Start only when a concrete headless frontend, reuse requirement, or measured maintenance problem justifies the migration; it is not a prerequisite for M14.2.
+**Status: deferred.** Start only when a concrete headless frontend, reuse requirement, or measured maintenance problem justifies the migration; it is not a prerequisite for M14.4 or M16.
 
 **Goal:** separate remaining application-shell policy from terminal infrastructure without destabilizing the editor or introducing a generic service framework.
 
@@ -700,6 +700,56 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 - [ ] Enforce dependency direction primarily through crate manifests and headless behavioral tests rather than brittle source-text scans.
 
 **M15 review rule:** each slice must identify a real consumer and a changed ownership boundary. Moving files or adding service abstractions without either is out of scope.
+
+### Milestone 16: Context compaction
+
+**Status: planned after M14.4.** Follow Pi's threshold, retained-context, and durable-summary behavior without adopting its session tree, branch summaries, split-turn summarizer, or extension hooks.
+
+**Goal:** keep long coding sessions within the active model's capacity while preserving raw history, recent work, tool-call integrity, cancellation, and honest failure behavior.
+
+#### M16.1 — Trigger and cut-point policy
+
+- [ ] Reuse measured provider usage and the injected estimator/capacity interfaces; trigger only when `context_tokens > context_window - reserve_tokens` or through an explicit `/compact` request. Never infer a missing model capacity.
+- [ ] Check before a new user prompt and before a post-tool continuation, but never interrupt an accepted main-thread handoff or execute a tool merely to compact.
+- [ ] Retain recent whole turns under an explicit budget. Cut at user/assistant boundaries and never separate a tool call from its result; initial scope may decline oversized split turns rather than implementing Pi's dual-summary path.
+- [ ] Keep trigger, cut selection, token estimation, and retained-context projection deterministic and headlessly testable.
+
+#### M16.2 — Provider-neutral summarization
+
+- [ ] Add a narrow summarization capability using the existing provider boundary, with tools disabled, bounded serialized input/output, cancellation, and the existing structured retry policy.
+- [ ] Summarize only finalized history selected by the cut policy. Preserve current user intent, confirmed file changes, failures, and relevant tool evidence without inventing effects.
+- [ ] Support iterative summaries by supplying the previous summary when compacting again.
+- [ ] On summarization failure/cancellation, retain the original projection and do not retry the user prompt or replay mutations automatically. Report failure honestly in both Agent surfaces.
+
+#### M16.3 — Durable summary and restore
+
+- [ ] Add a backend-neutral compaction record containing the summary, trigger metadata, token measurements, and stable identity of the first retained message/run. Keep original messages/tool records unchanged.
+- [ ] Restore and project summary + retained history in the same order after restart; reject stale compaction completions through session revision/identity checks.
+- [ ] Show compacting/compacted/failed state and resulting context measurement without changing the raw transcript or falsely claiming deleted history.
+- [ ] Test threshold/no-capacity behavior, safe cut points, repeated compaction, cancellation/failure, stale completion, restart restoration, and post-tool continuation without duplicate output or mutation replay.
+
+**M16 exit criteria:** an over-threshold session can be compacted and continued after restart with summary + recent whole-turn/tool context; raw history remains intact; failed/cancelled summarization changes no provider history; active tools and editor state remain safe. Branching, branch summaries, split-turn dual summaries, extension hooks, and provider cache management remain out of scope.
+
+### Milestone 17: Headless agent test and debug harness
+
+**Status: planned.** The agent core is UI-neutral, but current live verification requires terminal automation followed by SQLite inference. Add the smallest supported headless consumer for development and characterization, not a general-purpose SDK or second application loop.
+
+**Goal:** run real provider/tool scenarios against a disposable workspace through the same `AgentRun`, `ToolExecutor`, and editor-host boundaries, receiving explicit outcomes without Ratatui, tmux, or database inspection.
+
+#### M17.1 — Reusable headless editor host
+
+- [ ] Implement the existing `AgentHost` and `ToolExecutionContext` ports with an owned `EditorSession` and workspace root, using neutral requests/snapshots and preserving revision, no-overwrite, cancellation, and save checks.
+- [ ] Move only genuinely shared editor-host behavior out of the TUI adapter; keep focus, keymaps, presentation, notifications, and terminal effects in TUI.
+- [ ] Return an owned diagnostic report containing run status, ordered messages/events, tool results, confirmed changes, and bounded errors. Do not expose Helix, terminal, provider credentials, or backend-specific storage types.
+
+#### M17.2 — Scriptable scenario runner
+
+- [ ] Provide an in-repository headless runner that accepts workspace, prompt, injected provider, optional fake/scripted provider behavior, and cancellation policy, then drives provider ↔ tool continuations to an explicit terminal state.
+- [ ] Add a minimal executable/debug entry point for real-provider smoke tests using environment-based credentials and sanitized bounded output; do not require the interactive provider-login workflow or copy secrets into logs.
+- [ ] Cover fresh-workspace creation, existing-file exact/full edits, empty files, consecutive mutations, provider retry/failure, cancellation, and stale events. A failing or non-executing scenario must produce nonzero status and a clear diagnostic rather than a false success.
+- [ ] Keep this harness available for unit/integration tests and local debugging; do not make network smoke tests mandatory for workspace builds.
+
+**M17 exit criteria:** a developer can reproduce an agent edit failure entirely through a headless command/test and inspect actual events and file effects without tmux or SQLite guesses. The harness reuses production execution boundaries and introduces no universal service framework, stable plugin ABI, or terminal-specific shortcuts. Its concrete consumer may justify individual M15 adapter moves, but not a wholesale shell rewrite.
 
 ## TBD — much later editions
 
