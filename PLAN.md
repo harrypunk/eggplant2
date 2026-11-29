@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10–M15 and M17 are complete; M16 defines the next context-compaction phase
+Current baseline: M10–M15 and M17 are complete; M16 context-compaction policy is active
 
 ## Purpose
 
@@ -706,16 +706,18 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 16: Context compaction
 
-**Status: planned after M14.4.** Follow Pi's threshold, retained-context, and durable-summary behavior without adopting its session tree, branch summaries, split-turn summarizer, or extension hooks.
+**Status: active.** Pure trigger/cut-point planning is implemented; runtime triggers, summarization, persistence, and UI remain separate slices.
 
 **Goal:** keep long coding sessions within the active model's capacity while preserving raw history, recent work, tool-call integrity, cancellation, and honest failure behavior.
 
 #### M16.1 — Trigger and cut-point policy
 
+**Status: pure planning complete; runtime integration pending.**
+
 - [ ] Reuse measured provider usage and the injected estimator/capacity interfaces; trigger only when `context_tokens > context_window - reserve_tokens` or through an explicit `/compact` request. Never infer a missing model capacity.
 - [ ] Check before a new user prompt and before a post-tool continuation, but never interrupt an accepted main-thread handoff or execute a tool merely to compact.
-- [ ] Retain recent whole turns under an explicit budget. Cut at user/assistant boundaries and never separate a tool call from its result; initial scope may decline oversized split turns rather than implementing Pi's dual-summary path.
-- [ ] Keep trigger, cut selection, token estimation, and retained-context projection deterministic and headlessly testable.
+- [x] Retain recent whole turns under an explicit budget. Cut at user/assistant boundaries and never separate a tool call from its result; initial scope may decline oversized split turns rather than implementing Pi's dual-summary path.
+- [x] Keep trigger, cut selection, token estimation, and retained-context projection deterministic and headlessly testable.
 
 #### M16.2 — Provider-neutral summarization
 

@@ -5,6 +5,7 @@
 //! model I/O.
 
 mod cancellation;
+mod compaction;
 mod context;
 mod error;
 mod event;
@@ -19,6 +20,7 @@ mod tool;
 mod usage;
 
 pub use cancellation::{CancellationToken, CancellationWait};
+pub use compaction::{CompactionPlan, CompactionReason, CompactionSettings, plan_compaction};
 pub use context::{
     BoundedContext, ContextCapacity, ContextMeasurement, ContextProjection,
     ConversationContextPolicy, ConversationTurn, EstimatedTokens, FullContext, RequestContext,

@@ -191,7 +191,22 @@ pub struct EstimatedTokens;
 
 impl EstimatedTokens {
     fn estimate_turn(turn: &ConversationTurn) -> u64 {
-        estimate_text_tokens(&turn.user).saturating_add(estimate_text_tokens(&turn.answer))
+        let tools = turn
+            .tool_calls
+            .iter()
+            .map(|call| {
+                estimate_text_tokens(&call.name)
+                    .saturating_add(estimate_text_tokens(&call.arguments))
+            })
+            .chain(
+                turn.tool_results
+                    .iter()
+                    .map(|result| estimate_text_tokens(&result.content)),
+            )
+            .sum::<u64>();
+        estimate_text_tokens(&turn.user)
+            .saturating_add(estimate_text_tokens(&turn.answer))
+            .saturating_add(tools)
     }
 }
 
