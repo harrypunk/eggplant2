@@ -643,7 +643,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 14: Reliable agent tool-call lifecycle
 
-**Status: M14.1 complete; M14.2 is next.** Total handoff outcomes, lifecycle visibility, retry safety/visibility, and the failure matrix are implemented.
+**Status: M14.1 complete; M14.2 action-oriented tool invocation is next.** Total handoff outcomes, lifecycle visibility, retry safety/visibility, and the failure matrix are implemented. SQLite evidence shows successful historical writes but newer explanation-only runs with no tool calls; the next gap is provider behavior, not handoff execution.
 
 **Goal:** every accepted provider round and tool handoff has an explicit, observable terminal or continuation outcome, including cancellation and infrastructure failure. Build on M13's application boundary and follow Pi's ordered lifecycle without copying its extension/session-tree machinery.
 
@@ -657,7 +657,14 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 - [x] Surface retry scheduling and backoff state in both Agent surfaces without exposing provider or timer types.
 - [x] Test failure at each handoff boundary, cancellation before/during/after execution, duplicate/stale events, consecutive read → write → read rounds, and save failures without false success.
 
-#### M14.2 — Pi-style failed-turn recovery
+#### M14.2 — Action-oriented tool invocation
+
+- [ ] Add concise provider-neutral coding-agent instructions, serialized once as a system message by the OpenAI-compatible adapter on initial and tool-continuation requests.
+- [ ] Instruct the model to use available tools when a prompt requests or clearly implies workspace changes, inspect before mutation, and report actual results instead of merely presenting code.
+- [ ] Preserve direct text answers for explanation-only questions; do not force tool invocation globally with `tool_choice=required`.
+- [ ] Test system-message serialization across initial/follow-up rounds and run a live-provider smoke test demonstrating an actual create/write followed by an honest summary.
+
+#### M14.3 — Pi-style failed-turn recovery
 
 - [ ] Extend retry beyond pristine rounds to failed assistant turns after partial text/thinking, while preventing duplicated visible output and provider history.
 - [ ] Preserve failed attempts for display/storage diagnostics but omit them from the next model projection, following Pi's recovery-attempt policy.
@@ -665,7 +672,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 - [ ] Classify premature terminal/stream failures structurally where available, keeping any textual compatibility fallback subordinate to typed provider metadata.
 - [ ] Prove recovery before and after tool rounds without re-executing completed exclusive mutations or accepting stale retry events.
 
-**M14 exit criteria:** transient provider failures recover without duplicate output or mutations; every accepted tool call reaches an explicit result/terminal state; cancellation and stale events remain safe; retry/tool state is visible in both Agent surfaces; deterministic fake-provider/editor tests cover the complete lifecycle.
+**M14 exit criteria:** prompts requesting workspace changes reliably lead to appropriate tool invocation while explanation-only questions remain text-only; transient provider failures recover without duplicate output or mutations; every accepted tool call reaches an explicit result/terminal state; cancellation and stale events remain safe; retry/tool state is visible in both Agent surfaces; deterministic fake-provider/editor tests cover the complete lifecycle.
 
 ### Milestone 15: Application shell separation
 
