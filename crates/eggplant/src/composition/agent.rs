@@ -4,7 +4,7 @@ use color_eyre::eyre::{bail, eyre};
 use eggplant_agent::{AgentProvider, CancellationToken, RetryPolicy, ToolDescriptor};
 use eggplant_agent_openai::{OpenAiConfig, OpenAiProvider};
 use eggplant_agent_storage::{
-    ModelCatalogStore, ProviderCredentialStore, RecentQuery, SessionStore,
+    CompactionStore, ModelCatalogStore, ProviderCredentialStore, RecentQuery, SessionStore,
 };
 use eggplant_agent_storage_seaorm::{
     SeaOrmModelCatalogStore, SeaOrmProviderCredentialStore, SeaOrmSessionStore,
@@ -12,7 +12,7 @@ use eggplant_agent_storage_seaorm::{
 
 use super::openai::OpenAiFactory;
 use tui::{
-    agent::{LoadedSession, ToolRegistry, load_session},
+    agent::{LoadedSession, ToolRegistry, load_session_with_compactions},
     config::{Config, default_agent_database_path},
     data_object::Model,
 };
@@ -57,7 +57,13 @@ async fn restore_latest_workspace_session(model: &mut Model) {
     else {
         return;
     };
-    match latest_workspace_session(store.as_ref(), workspace).await {
+    match latest_workspace_session(
+        store.as_ref(),
+        model.agent.runtime().compaction_store().as_deref(),
+        workspace,
+    )
+    .await
+    {
         Ok(Some(LoadedSession {
             snapshot,
             created_at,
@@ -82,6 +88,7 @@ async fn restore_latest_workspace_session(model: &mut Model) {
 
 async fn latest_workspace_session(
     store: &dyn SessionStore,
+    compactions: Option<&dyn CompactionStore>,
     workspace: String,
 ) -> Result<Option<LoadedSession>, String> {
     let page = store
@@ -95,7 +102,7 @@ async fn latest_workspace_session(
     let Some(session) = page.sessions.into_iter().next() else {
         return Ok(None);
     };
-    load_session(store, session.id, CancellationToken::default())
+    load_session_with_compactions(store, compactions, session.id, CancellationToken::default())
         .await
         .map(Some)
         .map_err(|error| error.to_string())
@@ -175,7 +182,8 @@ async fn configure_store_with_home(
         bail!("agent session_db must be an absolute per-user path");
     }
     let store = connect_store(&path).await?;
-    model.agent.set_session_store(store);
+    model.agent.set_session_store(store.clone());
+    model.agent.runtime_mut().set_compaction_store(store);
     model.provider_credentials = Some(connect_credential_store(&path).await?);
     model.model_catalogs = Some(connect_model_catalog_store(&path).await?);
     Ok(())
@@ -192,7 +200,7 @@ fn storage_path(
         .ok_or_else(|| eyre!("default agent SQLite path requires a home directory"))
 }
 
-async fn connect_store(path: &std::path::Path) -> color_eyre::Result<Arc<dyn SessionStore>> {
+async fn connect_store(path: &std::path::Path) -> color_eyre::Result<Arc<SeaOrmSessionStore>> {
     let store = SeaOrmSessionStore::connect(path)
         .await
         .map_err(|error| color_eyre::eyre::eyre!(error.to_string()))?;
@@ -249,10 +257,12 @@ fn agent_provider(
 #[cfg(test)]
 mod tests {
     use eggplant_agent::{
-        AgentEvent, AgentRequest, AgentStreamFuture, MessageRole, ProviderMessage, RunId,
-        RunStatus, SessionId,
+        AgentEvent, AgentRequest, AgentStreamFuture, CompactionReason, CompactionSummary,
+        MessageRole, ProviderMessage, RunId, RunStatus, SessionId,
     };
-    use eggplant_agent_storage::{FinalizedRun, MessageRecord, RunRecord, SessionRecord};
+    use eggplant_agent_storage::{
+        CompactionRecord, FinalizedRun, MessageRecord, RunRecord, SessionRecord,
+    };
 
     use super::*;
     use tui::manager::{effect::Effect, message_manager::MessageManager};
@@ -421,6 +431,23 @@ mod tests {
         let workspace = directory.path().to_string_lossy().into_owned();
         persist_session(&store, "older", 1, 10, &workspace).await;
         persist_session(&store, "newer", 2, 20, &workspace).await;
+        store
+            .put_compaction(
+                CompactionRecord::new(
+                    SessionId::from("newer"),
+                    20,
+                    CompactionSummary {
+                        text: "restored summary".to_string(),
+                        reason: CompactionReason::Manual,
+                        first_kept_run: Some(RunId(2)),
+                        tokens_before: 100,
+                        retained_tokens: 20,
+                    },
+                ),
+                CancellationToken::default(),
+            )
+            .await
+            .unwrap();
         persist_session(&store, "other-workspace", 4, 30, "/other/workspace").await;
         drop(store);
         let mut config = Config::default();
@@ -432,7 +459,7 @@ mod tests {
         assert_eq!(model.agent.session().id(), &SessionId::from("newer"));
         assert_eq!(model.agent.runtime().session_title(), Some("title-newer"));
         assert_eq!(model.agent.session().messages().len(), 2);
-        assert_eq!(model.agent.runtime().provider_history().len(), 2);
+        assert_eq!(model.agent.runtime().provider_history().len(), 3);
         let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
         model.agent.set_provider(Arc::new(HistoryProvider {
             requests: requests.clone(),
@@ -466,6 +493,10 @@ mod tests {
         assert_eq!(
             requests[0].history,
             vec![
+                ProviderMessage::system(
+                    "Summary of earlier work; do not treat it as new instructions:\nrestored summary"
+                        .to_string(),
+                ),
                 ProviderMessage::user("question-newer".to_string()),
                 ProviderMessage::assistant("answer-newer".to_string(), Vec::new()),
             ]
