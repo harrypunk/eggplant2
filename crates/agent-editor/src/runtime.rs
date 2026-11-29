@@ -1,10 +1,15 @@
 use std::sync::Arc;
 
+mod compaction;
+
+pub use compaction::CompactionOutcome;
+
 use eggplant_agent::{
     AgentContinuation, AgentEvent, AgentProvider, AgentSession, CancellationToken, ContextCapacity,
-    ContextProjection, ConversationContextPolicy, FullContext, MessageRole, ProviderMessage,
-    RequestContext, RetryExecutor, RetryPolicy, RetryWaitFuture, RetryWaitOutcome, RetryWaiter,
-    RunId, SessionId, SessionRestoreError, SessionSnapshot, ThinkingId, ThinkingOption, ToolCall,
+    ContextProjection, ConversationContextPolicy, ConversationTurn, FullContext, MessageRole,
+    ProviderMessage, RequestContext, RetryExecutor, RetryPolicy, RetryWaitFuture, RetryWaitOutcome,
+    RetryWaiter, RunId, SessionId, SessionRestoreError, SessionSnapshot, ThinkingId,
+    ThinkingOption, ToolCall,
 };
 use eggplant_agent_storage::SessionStore;
 
@@ -82,6 +87,7 @@ pub struct AgentRuntime {
     session_created_at: Option<i64>,
     session_title: Option<String>,
     session_revision: u64,
+    compacting: bool,
     provider_name: String,
     model: Option<String>,
     thinking_id: Option<ThinkingId>,
@@ -101,6 +107,7 @@ impl Default for AgentRuntime {
             session_created_at: None,
             session_title: None,
             session_revision: 0,
+            compacting: false,
             provider_name: "fake".to_string(),
             model: None,
             thinking_id: None,
@@ -319,8 +326,26 @@ impl AgentRuntime {
     }
 
     pub fn context_projection_for(&self, prompt: &str) -> ContextProjection {
-        let turns = self.session.answered_turns();
-        let request = RequestContext::new(&turns, prompt);
+        let turns = self.session.compacted_turns();
+        let compacted_history = self
+            .session
+            .compaction()
+            .map(|_| self.session.provider_history());
+        self.with_request_context(&turns, prompt, |request| {
+            let request = compacted_history
+                .as_deref()
+                .map_or(request, |history| request.with_follow_up(history));
+            self.context_policy.project_request(request)
+        })
+    }
+
+    fn with_request_context<T>(
+        &self,
+        turns: &[ConversationTurn],
+        prompt: &str,
+        operation: impl FnOnce(RequestContext<'_>) -> T,
+    ) -> T {
+        let request = RequestContext::new(turns, prompt);
         let request = self
             .provider
             .as_ref()
@@ -341,7 +366,7 @@ impl AgentRuntime {
             .as_ref()
             .and_then(|provider| provider.token_estimator())
             .map_or(request, |estimator| request.with_estimator(estimator));
-        self.context_policy.project_request(request)
+        operation(request)
     }
 
     pub fn retry_executor(&self) -> Arc<RetryExecutor> {
@@ -670,6 +695,7 @@ mod tests {
             }),
             messages: Vec::new(),
             tool_events: Vec::new(),
+            compaction: None,
         };
 
         assert_eq!(

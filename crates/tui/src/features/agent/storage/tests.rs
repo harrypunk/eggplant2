@@ -49,6 +49,7 @@ fn missing_run_metadata_is_an_explicit_invalid_outcome() {
                 }),
                 messages: Vec::new(),
                 tool_events: Vec::new(),
+                compaction: None,
             },
             10,
             None,

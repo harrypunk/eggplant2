@@ -1,0 +1,98 @@
+use eggplant_agent::{AgentError, AgentEvent, AgentEventSink, AgentProvider, AgentStreamFuture};
+
+use super::*;
+
+#[derive(Debug)]
+struct SummaryProvider {
+    fail: bool,
+}
+
+impl AgentProvider for SummaryProvider {
+    fn stream<'a>(
+        &'a self,
+        _request: eggplant_agent::AgentRequest,
+        mut on_event: AgentEventSink<'a>,
+    ) -> AgentStreamFuture<'a> {
+        Box::pin(async move {
+            if self.fail {
+                return Err(AgentError::transport("summary failed"));
+            }
+            on_event(AgentEvent::TextDelta("summary".to_string()));
+            on_event(AgentEvent::Complete);
+            Ok(())
+        })
+    }
+}
+
+fn runtime(provider: SummaryProvider) -> AgentRuntime {
+    let mut runtime = AgentRuntime::default();
+    runtime.set_provider(Arc::new(provider));
+    runtime
+}
+
+fn add_turn(runtime: &mut AgentRuntime, text: &str) {
+    let run = runtime.begin(text.to_string(), None, 0).unwrap().id;
+    runtime.session_mut().append_delta(run, "answer");
+    runtime.session_mut().complete(run);
+}
+
+fn settings() -> CompactionSettings {
+    CompactionSettings {
+        enabled: true,
+        reserve_tokens: 0,
+        keep_recent_tokens: 4,
+    }
+}
+
+#[tokio::test]
+async fn compaction_projects_summary_and_retained_history_without_deleting_raw_turns() {
+    let mut runtime = runtime(SummaryProvider { fail: false });
+    add_turn(&mut runtime, "first");
+    add_turn(&mut runtime, "second");
+
+    let outcome = runtime
+        .compact(CompactionReason::Manual, settings())
+        .await
+        .unwrap();
+
+    assert!(matches!(outcome, CompactionOutcome::Applied(_)));
+    assert!(!runtime.is_compacting());
+    assert_eq!(runtime.session().messages().len(), 4);
+    let history = runtime.provider_history();
+    assert_eq!(history[0].role, eggplant_agent::ProviderMessageRole::System);
+    assert!(history[0].content.contains("summary"));
+    assert!(history.iter().any(|message| message.content == "second"));
+    assert!(!history.iter().any(|message| message.content == "first"));
+
+    let snapshot = SessionSnapshot {
+        id: runtime.session().id().clone(),
+        run: runtime.session().run().cloned(),
+        messages: runtime.session().messages().to_vec(),
+        tool_events: runtime.session().tool_events().to_vec(),
+        compaction: runtime.session().compaction().cloned(),
+    };
+    let mut restored = AgentRuntime::default();
+    restored.restore_session(snapshot, 0, None).unwrap();
+    assert_eq!(restored.provider_history(), history);
+}
+
+#[tokio::test]
+async fn failed_summary_preserves_the_original_projection() {
+    let mut runtime = runtime(SummaryProvider { fail: true });
+    add_turn(&mut runtime, "first");
+    add_turn(&mut runtime, "second");
+    let before = runtime.provider_history();
+
+    let error = runtime
+        .compact(CompactionReason::Manual, settings())
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        error,
+        SummaryError::Provider(AgentError::transport("summary failed"))
+    );
+    assert!(!runtime.is_compacting());
+    assert!(runtime.session().compaction().is_none());
+    assert_eq!(runtime.provider_history(), before);
+}

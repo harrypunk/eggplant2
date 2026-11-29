@@ -32,7 +32,9 @@ pub use registry::{
     AgentTool, MainThreadTool, PreparedTool, ToolOutcome, ToolRegistry, ToolRegistryError,
 };
 pub use run::{AgentRun, MAX_TOOL_OUTPUT, ProviderRound, RoundAction, RoundTerminal, RunProgress};
-pub use runtime::{AgentApplyOutcome, AgentRuntime, RunStarted, SessionReset, SessionRestored};
+pub use runtime::{
+    AgentApplyOutcome, AgentRuntime, CompactionOutcome, RunStarted, SessionReset, SessionRestored,
+};
 pub use scenario::{AgentScenario, ScenarioError, ScenarioReport};
 pub use storage::{
     Finalization, FinalizationError, LoadedSession, finalized_run, load_session, load_session_page,

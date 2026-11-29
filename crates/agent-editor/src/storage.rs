@@ -254,6 +254,7 @@ pub async fn load_session_page(
             run: runs.into_values().next_back(),
             messages,
             tool_events,
+            compaction: None,
         },
         created_at,
         title,
