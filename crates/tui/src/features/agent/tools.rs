@@ -1,10 +1,9 @@
-pub(crate) use app::agent::{
-    BufferContext, GrepTool, MAX_ARGUMENT_BYTES, ReadTool, ToolContext, bound_result, display_path,
-    error, parse_arguments, resolve, source_text,
-};
+pub(crate) use eggplant_agent_editor::{BufferContext, ToolContext, bound_result};
 
 #[cfg(test)]
-pub(crate) use app::agent::{MAX_FILE_BYTES, MAX_GREP_MATCHES};
+pub(crate) use eggplant_agent_editor::ReadTool;
+#[cfg(test)]
+pub(crate) use eggplant_agent_editor::{MAX_FILE_BYTES, MAX_GREP_MATCHES};
 
 #[cfg(test)]
 fn execute(call: &eggplant_agent::ToolCall, context: &ToolContext) -> eggplant_agent::ToolResult {

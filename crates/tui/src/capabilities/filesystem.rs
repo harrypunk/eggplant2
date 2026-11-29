@@ -1,58 +1,10 @@
 use std::{
     fs::{self, OpenOptions},
     io,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
-pub(crate) use app::workspace::{is_built_in_ignored, workspace_walk};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CreateTarget {
-    relative: PathBuf,
-    directory: bool,
-}
-
-impl CreateTarget {
-    pub(crate) fn parse(input: &str) -> Result<Self, String> {
-        Ok(Self {
-            relative: parse_relative(input)?,
-            directory: input.ends_with('/'),
-        })
-    }
-
-    pub(crate) fn relative(&self) -> &Path {
-        &self.relative
-    }
-
-    pub(crate) fn is_directory(&self) -> bool {
-        self.directory
-    }
-}
-
-fn parse_relative(input: &str) -> Result<PathBuf, String> {
-    if input.is_empty() {
-        return Err("Enter a workspace-relative path".to_string());
-    }
-    let path = Path::new(input);
-    if path.is_absolute() {
-        return Err("Use a path relative to the workspace".to_string());
-    }
-
-    let mut relative = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => relative.push(part),
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err("The path must stay within the workspace".to_string());
-            }
-        }
-    }
-    if relative.as_os_str().is_empty() {
-        return Err("Enter a workspace-relative path".to_string());
-    }
-    Ok(relative)
-}
+pub(crate) use app::workspace::{CreateTarget, is_built_in_ignored, workspace_walk};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TransferDestination {
@@ -61,7 +13,7 @@ pub(crate) struct TransferDestination {
 
 impl TransferDestination {
     pub(crate) fn parse(input: &str) -> Result<Self, String> {
-        parse_relative(input).map(|relative| Self { relative })
+        app::workspace::parse_relative_path(input).map(|relative| Self { relative })
     }
 
     pub(crate) fn relative(&self) -> &Path {
@@ -79,21 +31,21 @@ pub(crate) enum FileKind {
 pub(crate) fn create(root: &Path, target: &CreateTarget) -> io::Result<PathBuf> {
     let root = fs::canonicalize(root)?;
     let parent = target
-        .relative
+        .relative()
         .parent()
         .unwrap_or(Path::new(""))
         .iter()
         .try_fold(root.clone(), |parent, name| {
             ensure_parent_directory(parent.join(name), &root)
         })?;
-    let name = target.relative.file_name().ok_or_else(|| {
+    let name = target.relative().file_name().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
             "a file or directory name is required",
         )
     })?;
     let path = parent.join(name);
-    if target.directory {
+    if target.is_directory() {
         fs::create_dir(&path)?;
     } else {
         OpenOptions::new()

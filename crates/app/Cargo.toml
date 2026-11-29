@@ -5,9 +5,6 @@ edition.workspace = true
 
 [dependencies]
 editor.workspace = true
-eggplant-agent.workspace = true
-eggplant-agent-storage.workspace = true
-futures-util = "0.3"
 grep-matcher = { git = "http://git.z.lan/fork/ripgrep", rev = "7525479a9576f1ca4c2d04339d78e47ff5ae9b05" }
 grep-regex = { git = "http://git.z.lan/fork/ripgrep", rev = "7525479a9576f1ca4c2d04339d78e47ff5ae9b05" }
 grep-searcher = { git = "http://git.z.lan/fork/ripgrep", rev = "7525479a9576f1ca4c2d04339d78e47ff5ae9b05" }

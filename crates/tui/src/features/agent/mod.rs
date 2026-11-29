@@ -27,10 +27,10 @@ mod ui_state;
 mod work;
 mod write;
 
-pub use app::agent::EditorContext;
 pub(crate) use commands::handle_input;
 pub use commands::{commands, general_action_subscriptions, handle_general_action};
 pub(crate) use dialog::{resume_overlay, suspend_for_overlay};
+pub use eggplant_agent_editor::EditorContext;
 pub(crate) use panel::{close_panel_input, focus_panel_input};
 pub use presentation::{dialog::AgentDialogState, panel::AgentInputMode};
 pub(crate) use presentation::{dialog::DialogAction, panel::PanelAction};

@@ -11,6 +11,7 @@ edition.workspace = true
 [dependencies]
 app.workspace = true
 eggplant-agent.workspace = true
+eggplant-agent-editor.workspace = true
 eggplant-agent-openai.workspace = true
 eggplant-agent-storage.workspace = true
 eggplant-agent-storage-seaorm = { path = "../agent-storage-seaorm" }

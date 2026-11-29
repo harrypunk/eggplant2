@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::manager::effect::Effect;
-use app::agent::AgentToolRuntime;
+use eggplant_agent_editor::AgentToolRuntime;
 
 use super::{
     runtime::AgentRuntime,

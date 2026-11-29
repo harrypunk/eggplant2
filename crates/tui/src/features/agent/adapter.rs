@@ -45,7 +45,7 @@ impl SubmissionContext for Model {
         super::context::tool_context(self)
     }
 
-    fn tools(&self) -> Arc<dyn app::agent::AgentToolRuntime> {
+    fn tools(&self) -> Arc<dyn eggplant_agent_editor::AgentToolRuntime> {
         self.agent.tools()
     }
 

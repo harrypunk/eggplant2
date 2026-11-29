@@ -7,9 +7,11 @@ use crate::{
     manager::effect::{FeatureCompletion, FeatureEffect},
 };
 
-pub(crate) use app::agent::{AgentRun as ProviderAgentRun, MAX_TOOL_OUTPUT, RunProgress};
+pub(crate) use eggplant_agent_editor::{
+    AgentRun as ProviderAgentRun, MAX_TOOL_OUTPUT, RunProgress,
+};
 #[cfg(test)]
-pub(crate) use app::agent::{ProviderRound, RoundAction, RoundTerminal};
+pub(crate) use eggplant_agent_editor::{ProviderRound, RoundAction, RoundTerminal};
 
 #[cfg(test)]
 use super::{registry::ToolRegistry, tools::ToolContext};

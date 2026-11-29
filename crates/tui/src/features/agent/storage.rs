@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use app::agent::{Finalization, finalized_run};
 use eggplant_agent::{CancellationToken, RunId, SessionId};
+use eggplant_agent_editor::{Finalization, finalized_run};
 use eggplant_agent_storage::{FinalizedRun, SessionStore, StorageError};
 
 use crate::{
@@ -10,10 +10,10 @@ use crate::{
 };
 
 #[cfg(test)]
-use app::agent::{AgentRuntime, FinalizationError, load_session_page};
-pub use app::agent::{LoadedSession, load_session};
-#[cfg(test)]
 use eggplant_agent::{AgentRun, MessageRole, SessionSnapshot};
+#[cfg(test)]
+use eggplant_agent_editor::{AgentRuntime, FinalizationError, load_session_page};
+pub use eggplant_agent_editor::{LoadedSession, load_session};
 
 pub fn persist_finalized(model: &mut Model) -> Option<Effect> {
     let store = model.agent.runtime().session_store()?;

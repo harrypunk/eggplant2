@@ -3,7 +3,7 @@ use std::ops::ControlFlow::{self, Break, Continue};
 use eggplant_agent::{ToolCall, ToolDescriptor, ToolResult};
 use serde::Deserialize;
 
-use crate::{search::TextSearcher, workspace::workspace_walk};
+use app::{search::TextSearcher, workspace::workspace_walk};
 
 use super::{
     ImmediateTool, ToolContext, display_path, error, parse_arguments, resolve, source_text,

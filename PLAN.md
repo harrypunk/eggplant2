@@ -613,7 +613,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 13: Separate application behavior from terminal presentation
 
-**Status: active.** Provider-round reliability has landed. The `app::agent` extraction is in review, with run execution, session runtime, persistence projection, immediate tools, and shared search/workspace capabilities implemented without terminal dependencies.
+**Status: active.** Provider-round reliability has landed. The `crates/agent-editor` extraction is in review, with run execution, session runtime, persistence projection, immediate tools, and shared search/workspace capabilities implemented without terminal dependencies.
 
 **Goal:** make TUI the terminal presentation/interaction adapter while `app` owns UI-neutral workflows and ports. Preserve one Elm update loop and existing behavior; do not replace the global composition root with a service locator or introduce a universal `Feature`/`Service` trait.
 
@@ -628,11 +628,11 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 #### M13.2 — Extract UI-neutral agent behavior
 
-- [x] Move provider rounds, run progress, and retry safety to `app::agent` behind `AgentProvider` and consumer-sized tool ports.
-- [x] Move session runtime, editor context, finalized-record projection, and paginated transcript loading to `app::agent`.
+- [x] Move provider rounds, run progress, and retry safety to `crates/agent-editor` behind `AgentProvider` and consumer-sized tool ports.
+- [x] Move session runtime, editor context, finalized-record projection, and paginated transcript loading to `crates/agent-editor`.
 - [x] Move bounded `read`/`grep`, shared smart-case text search, workspace traversal, and ignore policy out of TUI.
 - [x] Keep terminal effect scheduling, concrete editor-tool registration, prompt/dialog/panel state, keymaps, and components in TUI.
-- [ ] Move exact-replacement and file-creation preparation behind application-owned requests/ports; keep `Model` only as a small composition adapter and retain fresh main-update validation.
+- [x] Move exact-replacement and file-creation preparation behind application-owned requests/ports; keep `Model` only as a small composition adapter and retain fresh main-update validation.
 - [ ] Extract UI-neutral session-selection/provider workflows where they do not depend on modal or presentation state.
 - [ ] Separate generic application messages/effects and save/lifecycle policy from terminal input routing and rendering.
 - [ ] Split application and terminal/view state selectively rather than moving `Model` wholesale.

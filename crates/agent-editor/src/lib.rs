@@ -1,16 +1,25 @@
 //! UI-neutral agent execution, session runtime, and editor-tool boundaries.
 
 mod context;
+mod create;
 mod grep;
+mod host;
 mod read;
+mod registry;
 mod run;
 mod runtime;
 mod storage;
 mod tools;
+mod write;
 
 pub use context::{BufferContext, EditorContext, ToolContext};
+pub use create::FileCreation;
 pub use grep::{GrepTool, MAX_GREP_MATCHES};
+pub use host::{AgentEditorError, AgentHost, CreateTextFile, WorkspaceTextReplacement};
 pub use read::ReadTool;
+pub use registry::{
+    AgentTool, MainThreadTool, PreparedTool, ToolOutcome, ToolRegistry, ToolRegistryError,
+};
 pub use run::{AgentRun, MAX_TOOL_OUTPUT, ProviderRound, RoundAction, RoundTerminal, RunProgress};
 pub use runtime::{AgentApplyOutcome, AgentRuntime, RunStarted, SessionReset, SessionRestored};
 pub use storage::{
@@ -21,3 +30,4 @@ pub use tools::{
     ToolPreparation, bound_result, display_path, error, parse_arguments, resolve, source_text,
     truncate_result,
 };
+pub use write::ExactReplacement;
