@@ -33,7 +33,8 @@ pub use registry::{
 };
 pub use run::{AgentRun, MAX_TOOL_OUTPUT, ProviderRound, RoundAction, RoundTerminal, RunProgress};
 pub use runtime::{
-    AgentApplyOutcome, AgentRuntime, CompactionOutcome, RunStarted, SessionReset, SessionRestored,
+    AgentApplyOutcome, AgentRuntime, CompactionOutcome, PreparedCompaction, RunStarted,
+    SessionReset, SessionRestored,
 };
 pub use scenario::{AgentScenario, ScenarioError, ScenarioReport};
 pub use storage::{

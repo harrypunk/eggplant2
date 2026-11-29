@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 mod compaction;
 
-pub use compaction::CompactionOutcome;
+pub use compaction::{CompactionOutcome, PreparedCompaction};
 
 use eggplant_agent::{
     AgentContinuation, AgentEvent, AgentProvider, AgentSession, CancellationToken, ContextCapacity,
