@@ -67,9 +67,8 @@ impl ExactReplacement {
                     )
                 })?;
         }
-        let source = context
-            .source_text(&path)
-            .map_err(|message| tools::error(call, message))?;
+        let source =
+            tools::source_text(&path, context).map_err(|message| tools::error(call, message))?;
         Self::unique_match(source.text(), &arguments.old_text)
             .then_some(())
             .ok_or_else(|| {

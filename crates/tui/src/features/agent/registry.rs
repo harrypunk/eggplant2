@@ -174,6 +174,19 @@ impl Default for ToolRegistry {
     }
 }
 
+impl app::agent::AgentToolRuntime for ToolRegistry {
+    fn validate_round(&self, calls: &[ToolCall]) -> Result<(), String> {
+        ToolRegistry::validate_round(self, calls)
+    }
+
+    fn prepare(&self, call: &ToolCall, context: &ToolContext) -> app::agent::ToolPreparation {
+        match ToolRegistry::prepare(self, call, context) {
+            PreparedTool::Immediate(result) => app::agent::ToolPreparation::Immediate(result),
+            PreparedTool::MainThread(_) => app::agent::ToolPreparation::MainThread,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use eggplant_agent::ToolResultStatus;

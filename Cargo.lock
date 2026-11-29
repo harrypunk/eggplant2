@@ -65,6 +65,7 @@ name = "app"
 version = "2.0.0"
 dependencies = [
  "editor",
+ "eggplant-agent",
  "serde",
  "serde_json",
  "tempfile",

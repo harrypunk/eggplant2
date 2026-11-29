@@ -11,30 +11,12 @@ use super::registry::{AgentTool, PreparedTool};
 use serde::Deserialize;
 
 use crate::search::TextSearcher;
+pub(crate) use app::agent::{BufferContext, ToolContext, bound_result, error};
 
 pub const MAX_ARGUMENT_BYTES: usize = 16 * 1024;
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_GREP_MATCHES: usize = 50;
 const MAX_OUTPUT: usize = 50 * 1024;
-const TRUNCATION_MARKER: &str = "\n[truncated]";
-
-#[derive(Debug, Clone)]
-pub struct BufferContext {
-    pub path: PathBuf,
-    pub snapshot: BufferTextSnapshot,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct ToolContext {
-    pub root: PathBuf,
-    pub buffers: Vec<BufferContext>,
-}
-
-impl ToolContext {
-    pub(super) fn source_text<'a>(&'a self, path: &Path) -> Result<SourceText<'a>, String> {
-        source_text(path, self)
-    }
-}
 
 #[derive(Debug)]
 pub struct ReadTool {
@@ -404,7 +386,10 @@ pub(super) fn resolve(root: &Path, input: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| "path escapes the workspace".to_string())
 }
 
-fn source_text<'a>(path: &Path, context: &'a ToolContext) -> Result<SourceText<'a>, String> {
+pub(super) fn source_text<'a>(
+    path: &Path,
+    context: &'a ToolContext,
+) -> Result<SourceText<'a>, String> {
     context
         .buffers
         .iter()
@@ -434,51 +419,16 @@ pub(super) fn display_path(root: &Path, path: &Path) -> String {
         .into_owned()
 }
 
-pub fn bound_result(result: ToolResult, max_bytes: usize) -> ToolResult {
-    match result.content.len() <= max_bytes {
-        true => result,
-        false => {
-            let marker = match max_bytes >= TRUNCATION_MARKER.len() {
-                true => TRUNCATION_MARKER,
-                false => "",
-            };
-            let content = truncate_utf8(&result.content, max_bytes - marker.len()) + marker;
-            ToolResult {
-                content,
-                truncated: true,
-                ..result
-            }
-        }
-    }
-}
-
 fn success(call: &ToolCall, content: String, truncated: bool) -> ToolResult {
-    let content = match truncated {
-        true => truncate_utf8(&content, MAX_OUTPUT - TRUNCATION_MARKER.len()) + TRUNCATION_MARKER,
-        false => content,
-    };
-    ToolResult {
+    let result = ToolResult {
         call_id: call.id.clone(),
         status: ToolResultStatus::Success,
         content,
-        truncated,
-    }
-}
-
-fn truncate_utf8(text: &str, max_bytes: usize) -> String {
-    let boundary = (0..=max_bytes.min(text.len()))
-        .rev()
-        .find(|boundary| text.is_char_boundary(*boundary))
-        .unwrap_or(0);
-    text[..boundary].to_string()
-}
-
-pub(super) fn error(call: &ToolCall, message: String) -> ToolResult {
-    ToolResult {
-        call_id: call.id.clone(),
-        status: ToolResultStatus::Error,
-        content: message.chars().take(512).collect(),
         truncated: false,
+    };
+    match truncated {
+        true => app::agent::truncate_result(result, MAX_OUTPUT),
+        false => result,
     }
 }
 
