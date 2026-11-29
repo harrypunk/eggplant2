@@ -41,7 +41,7 @@ mod tests {
             .agent
             .dispatch(crate::agent::AgentUiAction::OpenDialog {
                 context: Some(crate::agent::EditorContext {
-                    buffer: editor::BufferId::from_raw(1),
+                    buffer: eggplant_agent_editor::AgentBufferId::from_raw(1),
                     path: std::path::PathBuf::from("/workspace/main.rs"),
                     revision: 1,
                     line: 1,

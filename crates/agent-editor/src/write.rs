@@ -1,11 +1,10 @@
 use std::path::PathBuf;
 
-use editor::BufferId;
 use eggplant_agent::{ToolCall, ToolDescriptor, ToolResult, ToolResultStatus};
 use serde::Deserialize;
 
 use super::{
-    ToolContext,
+    AgentBufferId, ToolContext,
     host::{AgentHost, WorkspaceTextReplacement},
     registry::{AgentTool, MainThreadTool, PreparedTool, ToolOutcome},
     tools,
@@ -57,8 +56,7 @@ impl ExactReplacement {
         {
             buffer
                 .filter(|buffer| {
-                    buffer.snapshot.buffer_id == buffer_id
-                        && buffer.snapshot.revision == expected_revision
+                    buffer.buffer_id == buffer_id && buffer.revision == expected_revision
                 })
                 .ok_or_else(|| {
                     tools::error(
@@ -128,7 +126,7 @@ impl AgentTool for ExactReplacement {
 #[derive(Debug, Clone, Copy)]
 enum WriteTarget {
     OpenBuffer {
-        buffer_id: BufferId,
+        buffer_id: AgentBufferId,
         expected_revision: i32,
     },
     WorkspaceFile,
@@ -146,26 +144,21 @@ struct PreparedExactReplacement {
 
 impl PreparedExactReplacement {
     fn execute_result(self, host: &mut dyn AgentHost) -> Result<ToolOutcome, ToolResult> {
-        let change = match self.target {
+        let request = WorkspaceTextReplacement::new(
+            self.path.clone(),
+            self.old_text.clone(),
+            self.new_text.clone(),
+        );
+        let request = match self.target {
             WriteTarget::OpenBuffer {
                 buffer_id,
                 expected_revision,
-            } => host.replace_exact_text(editor::ExactTextReplacement {
-                buffer_id,
-                path: &self.path,
-                expected_revision,
-                old_text: &self.old_text,
-                new_text: &self.new_text,
-            }),
-            WriteTarget::WorkspaceFile => {
-                host.replace_workspace_text(WorkspaceTextReplacement::new(
-                    self.path.clone(),
-                    self.old_text.clone(),
-                    self.new_text.clone(),
-                ))
-            }
-        }
-        .map_err(|error| tools::error(&self.call, error.to_string()))?;
+            } => request.with_buffer(buffer_id, expected_revision),
+            WriteTarget::WorkspaceFile => request,
+        };
+        let change = host
+            .replace_workspace_text(request)
+            .map_err(|error| tools::error(&self.call, error.to_string()))?;
         let result = ToolResult {
             call_id: self.call.id,
             status: ToolResultStatus::Success,
@@ -203,7 +196,7 @@ impl WriteArguments {
     fn target(&self, call: &ToolCall) -> Result<WriteTarget, ToolResult> {
         match (self.buffer_id, self.expected_revision) {
             (Some(buffer_id), Some(expected_revision)) => Ok(WriteTarget::OpenBuffer {
-                buffer_id: BufferId::from_raw(buffer_id),
+                buffer_id: AgentBufferId::from_raw(buffer_id),
                 expected_revision,
             }),
             (None, None) => Ok(WriteTarget::WorkspaceFile),

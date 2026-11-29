@@ -1,13 +1,14 @@
 use std::{
     borrow::Cow,
+    fmt,
     path::{Path, PathBuf},
 };
 
-use editor::{BufferTextSnapshot, read_text_file_bounded};
+use editor::read_text_file_bounded;
 use eggplant_agent::{ToolCall, ToolDescriptor, ToolResult, ToolResultStatus};
 use serde::Deserialize;
 
-use super::ToolContext;
+use super::{BufferContext, ToolContext};
 
 pub const MAX_ARGUMENT_BYTES: usize = 16 * 1024;
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -22,9 +23,29 @@ pub enum ToolPreparation {
     MainThread,
 }
 
+/// Round-level validation failure with an explicit recovery policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolRoundError {
+    /// Malformed identities or arguments cannot be correlated safely.
+    InvalidCall,
+    /// Valid calls violated exclusive scheduling; return errors without executing mutations.
+    ExclusiveBatch,
+}
+
+impl fmt::Display for ToolRoundError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::InvalidCall => "provider emitted an invalid tool call",
+            Self::ExclusiveBatch => "exclusive tool must be the only tool call in its round",
+        })
+    }
+}
+
+impl std::error::Error for ToolRoundError {}
+
 /// Consumer-sized tool capability required by provider rounds.
 pub trait AgentToolRuntime: std::fmt::Debug + Send + Sync {
-    fn validate_round(&self, calls: &[ToolCall]) -> Result<(), String>;
+    fn validate_round(&self, calls: &[ToolCall]) -> Result<(), ToolRoundError>;
     fn prepare(&self, call: &ToolCall, context: &ToolContext) -> ToolPreparation;
 }
 
@@ -36,7 +57,7 @@ pub trait ImmediateTool: std::fmt::Debug + Send + Sync {
 
 pub struct SourceText<'a> {
     pub(crate) text: Cow<'a, str>,
-    pub(crate) buffer: Option<&'a BufferTextSnapshot>,
+    pub(crate) buffer: Option<&'a BufferContext>,
 }
 
 impl SourceText<'_> {
@@ -74,10 +95,10 @@ pub fn source_text<'a>(path: &Path, context: &'a ToolContext) -> Result<SourceTe
         .iter()
         .find(|buffer| buffer.path == path)
         .map(|buffer| {
-            (buffer.snapshot.text.len() as u64 <= MAX_FILE_BYTES)
+            (buffer.text.len() as u64 <= MAX_FILE_BYTES)
                 .then_some(SourceText {
-                    text: Cow::Borrowed(buffer.snapshot.text.as_str()),
-                    buffer: Some(&buffer.snapshot),
+                    text: Cow::Borrowed(buffer.text.as_str()),
+                    buffer: Some(buffer),
                 })
                 .ok_or_else(|| format!("text file exceeds the {MAX_FILE_BYTES}-byte limit"))
         })

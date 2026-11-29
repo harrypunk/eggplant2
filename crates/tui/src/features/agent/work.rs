@@ -1407,6 +1407,87 @@ mod tests {
         );
     }
 
+    #[test]
+    fn exclusive_batch_returns_corrective_results_without_mutating_or_failing_the_run() {
+        #[derive(Debug)]
+        struct BatchedMutationProvider {
+            follow_up: Arc<std::sync::Mutex<Vec<ProviderMessage>>>,
+        }
+
+        impl AgentProvider for BatchedMutationProvider {
+            fn stream<'a>(
+                &'a self,
+                request: AgentRequest,
+                mut on_event: Box<dyn FnMut(AgentEvent) + Send + 'a>,
+            ) -> std::pin::Pin<
+                Box<dyn Future<Output = Result<(), eggplant_agent::AgentError>> + Send + 'a>,
+            > {
+                Box::pin(async move {
+                    if request.history.is_empty() {
+                        on_event(AgentEvent::ToolCalls(vec![
+                            eggplant_agent::ToolCall {
+                                id: "read-1".to_string(),
+                                name: "read".to_string(),
+                                arguments: r#"{"path":"main.rs"}"#.to_string(),
+                            },
+                            eggplant_agent::ToolCall {
+                                id: "create-1".to_string(),
+                                name: "create".to_string(),
+                                arguments: r#"{"path":"new.txt","content":"must not exist"}"#
+                                    .to_string(),
+                            },
+                        ]));
+                        on_event(AgentEvent::Complete);
+                    } else {
+                        *self.follow_up.lock().unwrap() = request.history;
+                        on_event(AgentEvent::TextDelta("corrected".to_string()));
+                        on_event(AgentEvent::Complete);
+                    }
+                    Ok(())
+                })
+            }
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("main.rs"), "hello").unwrap();
+        let follow_up = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut model = initial_model(Some(directory.path().to_path_buf())).unwrap();
+        model.agent.set_provider(Arc::new(BatchedMutationProvider {
+            follow_up: follow_up.clone(),
+        }));
+        let manager = MessageManager::default();
+        open(&mut model);
+        model.agent.set_prompt("read then create");
+        let effect = submit(&mut model).unwrap();
+
+        perform(&manager, &mut model, effect);
+
+        assert_eq!(
+            model.agent.session().run().unwrap().status,
+            RunStatus::Complete
+        );
+        assert_eq!(model.agent.session().messages()[1].text, "corrected");
+        assert!(!directory.path().join("new.txt").exists());
+        let events = model.agent.session().tool_events();
+        assert_eq!(events.len(), 2);
+        assert_eq!(
+            events[0].result().unwrap().status,
+            ToolResultStatus::Success
+        );
+        let create = events[1].result().unwrap();
+        assert_eq!(create.status, ToolResultStatus::Error);
+        assert!(create.content.contains("only call"));
+        assert_eq!(
+            follow_up
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|message| message.role == eggplant_agent::ProviderMessageRole::Tool)
+                .count(),
+            2
+        );
+    }
+
     #[derive(Debug)]
     struct WriteProvider {
         call: eggplant_agent::ToolCall,

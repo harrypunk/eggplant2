@@ -1,21 +1,20 @@
 use std::{fmt, path::PathBuf};
 
-use editor::{EditorChange, ExactTextReplacement};
+use crate::AgentBufferId;
 
-use app::workspace::CreateTarget;
-
+/// High-level request to create a workspace file through the host's safe document flow.
 #[derive(Debug, Clone)]
 pub struct CreateTextFile {
     root: PathBuf,
-    target: CreateTarget,
+    relative: PathBuf,
     content: String,
 }
 
 impl CreateTextFile {
-    pub fn new(root: PathBuf, target: CreateTarget, content: String) -> Self {
+    pub fn new(root: PathBuf, relative: PathBuf, content: String) -> Self {
         Self {
             root,
-            target,
+            relative,
             content,
         }
     }
@@ -24,8 +23,8 @@ impl CreateTextFile {
         &self.root
     }
 
-    pub fn target(&self) -> &CreateTarget {
-        &self.target
+    pub fn relative(&self) -> &std::path::Path {
+        &self.relative
     }
 
     pub fn content(&self) -> &str {
@@ -33,11 +32,19 @@ impl CreateTextFile {
     }
 }
 
+/// Optional captured open-buffer identity and revision for an exact replacement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BufferBinding {
+    pub buffer_id: AgentBufferId,
+    pub revision: i32,
+}
+
 #[derive(Debug, Clone)]
 pub struct WorkspaceTextReplacement {
     path: PathBuf,
     old_text: String,
     new_text: String,
+    binding: Option<BufferBinding>,
 }
 
 impl WorkspaceTextReplacement {
@@ -46,7 +53,16 @@ impl WorkspaceTextReplacement {
             path,
             old_text,
             new_text,
+            binding: None,
         }
+    }
+
+    pub fn with_buffer(mut self, buffer_id: AgentBufferId, revision: i32) -> Self {
+        self.binding = Some(BufferBinding {
+            buffer_id,
+            revision,
+        });
+        self
     }
 
     pub fn path(&self) -> &std::path::Path {
@@ -60,6 +76,18 @@ impl WorkspaceTextReplacement {
     pub fn new_text(&self) -> &str {
         &self.new_text
     }
+
+    pub fn binding(&self) -> Option<BufferBinding> {
+        self.binding
+    }
+}
+
+/// Confirmed host mutation; persistence and language synchronization remain separate effects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentChange {
+    pub buffer_id: AgentBufferId,
+    pub path: PathBuf,
+    pub revision: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,20 +109,15 @@ impl std::error::Error for AgentEditorError {}
 
 /// High-level editor capabilities exposed to prepared agent tools.
 ///
-/// Helix documents, views, history, and document construction remain adapter details.
+/// Editor documents, views, history, construction, and save policy remain adapter details.
 pub trait AgentHost {
-    fn replace_exact_text(
-        &mut self,
-        request: ExactTextReplacement<'_>,
-    ) -> Result<EditorChange, AgentEditorError>;
-
     fn replace_workspace_text(
         &mut self,
         request: WorkspaceTextReplacement,
-    ) -> Result<EditorChange, AgentEditorError>;
+    ) -> Result<AgentChange, AgentEditorError>;
 
     fn create_text_file(
         &mut self,
         request: CreateTextFile,
-    ) -> Result<EditorChange, AgentEditorError>;
+    ) -> Result<AgentChange, AgentEditorError>;
 }

@@ -97,6 +97,30 @@ fn unterminated_round_never_executes_queued_tool_calls() {
 }
 
 #[test]
+fn malformed_round_still_fails_before_tool_execution() {
+    let call = eggplant_agent::ToolCall {
+        id: "duplicate".to_string(),
+        name: "read".to_string(),
+        arguments: "{}".to_string(),
+    };
+    let round = ProviderRound {
+        calls: vec![call.clone(), call],
+        terminal: Some(RoundTerminal::Complete),
+        observed_event: true,
+        ..ProviderRound::default()
+    };
+
+    let action =
+        RunProgress::default().prepare("question", round, Ok(()), false, &ToolRegistry::standard());
+
+    assert!(matches!(
+        action,
+        RoundAction::Stop(Some(AgentEvent::Failed(error)))
+            if error == "provider emitted an invalid tool call"
+    ));
+}
+
+#[test]
 fn prior_history_and_current_prompt_survive_the_first_tool_round() {
     let prior = vec![
         ProviderMessage::user("earlier question".to_string()),

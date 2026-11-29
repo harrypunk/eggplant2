@@ -31,7 +31,7 @@ async fn creates_buffer_and_persists_new_file_through_normal_save() {
     let mut model = Model::default();
 
     let outcome = operation.execute(&mut model);
-    let buffer_id = outcome.change.unwrap().buffer_id;
+    let buffer_id = editor::BufferId::from_raw(outcome.change.unwrap().buffer_id.as_raw());
     assert_eq!(outcome.result.status, ToolResultStatus::Success);
     assert_eq!(
         model.editor.buffer_text_snapshot(buffer_id).unwrap().text,

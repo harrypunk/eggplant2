@@ -11,7 +11,7 @@ The model sees small, stable tools. Eggplant owns validation and execution. Tool
 | Text acceptance | `editor/src/document.rs` | Reuse `read_text_file` for regular-file/UTF-8/NUL checks, but add workspace authorization, symlink policy, and byte/line limits; it is not a complete agent `read`. |
 | Owned snapshots | `editor/src/snapshot.rs`, `features/buffer_grep/work.rs` | Reuse owned `BufferId` + revision + text; `buffer_text_snapshot(id)` covers active and non-active buffers without activation. |
 | Workspace traversal/search | `capabilities/search.rs`, `features/project_grep/work.rs`, `capabilities/filesystem.rs` | Reuse smart-case regex, ignore policy, and traversal, extracting a public bounded core where current functions are private. Do not invoke external grep. |
-| Editor mutation | `editor/src/session.rs`, `active_editor/editing.rs`, `features/editing/target.rs` | Expose `replace_exact_text` through high-level `AgentHost` for explicit-buffer/path/revision/exact-text transactions. `ExactReplacement` implements the tool contracts; existing commands remain active-buffer UI editing, not an agent API. |
+| Editor mutation | `editor/src/session.rs`, `active_editor/editing.rs`, `features/editing/target.rs` | Expose neutral `WorkspaceTextReplacement` with optional `BufferBinding` through `AgentHost`; only the adapter constructs `ExactTextReplacement`. |
 | Save/reload | `editor/src/save.rs`, `session.rs`, `shell/buffer.rs`, `features/external_sync.rs` | Let `ToolExecutor` apply common after-edit effects for `EditorChange`; the composition adapter coordinates explicit-ID save/language sync for active and non-active buffers. |
 | File creation | `capabilities/filesystem.rs`, `editor/src/session.rs` | Let `FileCreation` prepare a main-thread request and the `AgentHost` composition reuse `CreateTarget`/no-overwrite creation, `DocumentFactory::open`, and `create_file_document`; do not add an agent-specific filesystem writer. |
 
@@ -40,11 +40,17 @@ There is no separate approval payload, pending approval state, or approval-only 
 
 The independently publishable `eggplant-agent` crate defines provider-neutral `ToolId`, `ToolDescriptor`, and `ToolConcurrency::{Shared, Exclusive}`. Each descriptor contains an ID, description, JSON Schema `parameters` value, and concurrency. The schema tells providers what arguments to emit; each Rust tool still parses and validates its own arguments before execution.
 
-The production composition constructs one standard application `ToolRegistry` whose single registration list contains `ReadTool`, `GrepTool`, `ExactReplacement`, and `FileCreation`. Registration rejects duplicate or empty tool IDs and empty descriptions. Round validation rejects empty or duplicate provider call IDs, empty names, oversized arguments, and an `Exclusive` tool appearing with any other call. `write` and `create` are exclusive; `read` and `grep` are shared.
+The production composition constructs one standard application `ToolRegistry` whose single registration list contains `ReadTool`, `GrepTool`, `ExactReplacement`, and `FileCreation`. Registration rejects duplicate or empty tool IDs and empty descriptions. Typed round validation distinguishes malformed calls from an `Exclusive` tool appearing with any other call. `write` and `create` are exclusive; `read` and `grep` are shared. Malformed rounds remain terminal; exclusive batches return corrective results without executing their mutations.
 
 That registry is the only tool dispatch boundary. Neither the application run engine nor the immediate tool implementations select behavior through tool-name `match` arms: `ToolRegistry::prepare` looks up the `ToolId`, invokes its `AgentTool`, and returns an error result for an unknown ID. `ToolRegistry::descriptors` feeds `AgentState::tool_descriptors()` for provider composition, while that same registry prepares every execution, so declaration and behavior cannot silently diverge.
 
 `OpenAiConfig` accepts those descriptors as an injected `Vec<ToolDescriptor>` (or through `with_tools`). Both static provider configuration and `OpenAiFactory` receive the runtime registry's descriptors. OpenAI request rendering emits only the supplied IDs, descriptions, and JSON Schema parameters; it has no hardcoded built-in tool declarations. An empty injected list therefore declares no tools.
+
+### Tool authors versus application integrators
+
+`AgentTool`, `ImmediateTool`, `MainThreadTool`, `ToolContext`, `AgentHost`, and their request/outcome DTOs form the tool-author boundary. Buffer identity, revisions, text, paths, and confirmed changes use agent-owned types such as `AgentBufferId`, `BufferBinding`, and `AgentChange`; they do not expose `editor::BufferId`, `BufferTextSnapshot`, `ExactTextReplacement`, `EditorChange`, or `app::workspace::CreateTarget`. Tools never manage Helix documents, views, history, persistence, provider requests, or terminal state.
+
+`ToolExecutionContext` and `ToolExecutionOutcome` belong to the application-integrator boundary. `execution.rs` converts a confirmed neutral `AgentChange` into the editor's internal change representation, and the TUI adapter owns save/language effects. A future `eggplant-agent-tools` crate can extract the neutral author SPI without changing tool implementations; that crate split waits for a real external consumer.
 
 ## Shared validation
 
@@ -71,7 +77,7 @@ Read a bounded range from one text file or one open buffer snapshot.
 
 ### Behavior
 
-- For an open buffer, use an owned `BufferTextSnapshot` when the request needs current unsaved text.
+- For an open buffer, use an owned agent-facing `BufferContext` when the request needs current unsaved text.
 - For an on-disk file, reuse regular-file/text acceptance and workspace path rules.
 - Preserve line numbers in output so the model can reference the source accurately.
 - Do not follow a symlink outside the workspace or read arbitrary sensitive files.
@@ -117,8 +123,8 @@ The write tool is narrow: replace exactly one non-overlapping old-text match in 
 1. `ExactReplacement::prepare` validates the canonical path, exactly one old-text match in the current open-buffer or bounded disk snapshot, and any supplied open-buffer identity/revision without changing the file, then returns `PreparedTool::MainThread`.
 2. With the exclusive write as the only call in its round, the worker emits generic `MainThreadToolRequested` plus an owned provider-neutral `AgentContinuation` and exits without completing the run. It never blocks on a UI channel.
 3. On the main update path, `ToolExecutor` uses `ToolExecutionContext` to capture fresh `ToolContext` and re-prepare the call through `ToolRegistry`. This repeats current buffer identity, canonical path, expected revision, and exact-old-text validation rather than executing stale worker preparation.
-4. The prepared `MainThreadTool` calls `AgentHost::replace_exact_text` for a captured open buffer or `AgentHost::replace_workspace_text` for a path target. The `Model` composition delegates to `EditorSession`; `WorkspaceEditor` prefers an existing in-memory buffer, opens a closed file when necessary, and restores the previously active buffer. Save-in-flight state and revision are checked before one undoable transaction. Inactive edits use detached view state internally.
-5. Success returns `EditorChange { buffer_id, path, revision }`. `ToolExecutor` records the result and applies the composition adapter's common after-edit effects, coordinating auto-save and language synchronization explicitly by `BufferId` rather than relying on active-document behavior.
+4. The prepared `MainThreadTool` calls `AgentHost::replace_workspace_text` with an optional neutral buffer/revision binding. The `Model` composition delegates to `EditorSession`; `WorkspaceEditor` prefers an existing in-memory buffer, opens a closed file when necessary, and restores the previously active buffer. Save-in-flight state and revision are checked before one undoable transaction. Inactive edits use detached view state internally.
+5. The host returns neutral `AgentChange { buffer_id, path, revision }`. `ToolExecutor` records the result and converts it at the application boundary for the composition adapter's common after-edit effects, coordinating auto-save and language synchronization explicitly by editor `BufferId` rather than relying on active-document behavior.
 6. `ToolExecutor` captures fresh context and resumes the provider with the result, so subsequent reads cannot reuse pre-write text. Success means the transaction was accepted, not that persistence succeeded; save failures remain visible and never imply automatic rollback. Handoffs return explicit ignored/completed/failed outcomes: stale or duplicate calls execute nothing, provider/context/continuation failures fail the active run instead of leaving it pending, and a post-edit resume failure still returns the `EditorChange` for normal save coordination.
 
 If the revision or exact text changed, Eggplant returns a conflict error. The model may request a fresh read and try again; it cannot force the write. A save already in flight for the target is also a retryable conflict, and switching the active buffer alone is not a conflict.
@@ -127,7 +133,7 @@ There is no approval step in this sequence: no `y`/`n` handling, mutation-specif
 
 ### New-file creation
 
-`create` accepts only a workspace-relative path and full text content. `FileCreation::prepare` rejects existing paths and directories, then returns a main-thread operation. It uses the same exclusive-round `MainThreadToolRequested`/`ToolExecutor` flow as exact replacement, including fresh main-update re-preparation to catch a target created after worker validation. The `AgentHost` implementation in `adapter.rs` composes `CreateTarget`/`filesystem::create` no-overwrite creation, `DocumentFactory::open` syntax-aware buffer creation, and `EditorSession::create_file_document` full-text initialization. Its `EditorChange` drives the ordinary after-edit auto-save/language-sync pipeline, so nested paths and first-save persistence need no agent-specific filesystem writer. Existing-file `write` retains its exact old-text/revision contract.
+`create` accepts only a workspace-relative path and full text content. `FileCreation::prepare` rejects existing paths and directories, then returns a main-thread operation. It uses the same exclusive-round `MainThreadToolRequested`/`ToolExecutor` flow as exact replacement, including fresh main-update re-preparation to catch a target created after worker validation. The `AgentHost` implementation in `adapter.rs` validates the neutral relative path through `CreateTarget`, then composes `filesystem::create` no-overwrite creation, `DocumentFactory::open` syntax-aware buffer creation, and `EditorSession::create_file_document` full-text initialization. Its neutral `AgentChange` drives the ordinary after-edit auto-save/language-sync pipeline through the executor adapter, so nested paths and first-save persistence need no agent-specific filesystem writer. Existing-file `write` retains its exact old-text/revision contract.
 
 ### What not to do
 
@@ -161,7 +167,7 @@ model tool request (exclusive call is alone in its round)
   → tool result resumes the provider
 ```
 
-The main-thread request and continuation are generic tool machinery, not a mutation-specific event or session state. `MainThreadTool` receives only high-level `AgentHost` capabilities; Helix views, documents, history, and construction remain behind the composition adapter. `ToolOutcome` carries a `ToolResult` plus an optional `EditorChange { buffer_id, path, revision }`, allowing `execution.rs` to record execution and apply common after-edit behavior without per-tool arms. The adapter's save and language synchronization are effects: tool success never falsely claims that a save completed.
+The main-thread request and continuation are generic tool machinery, not a mutation-specific event or session state. `MainThreadTool` receives only high-level `AgentHost` capabilities; Helix views, documents, history, and construction remain behind the composition adapter. `ToolOutcome` carries a `ToolResult` plus an optional neutral `AgentChange { buffer_id, path, revision }`, allowing `execution.rs` to record execution and apply common after-edit behavior without per-tool arms. The adapter's save and language synchronization are effects: tool success never falsely claims that a save completed.
 
 The agent loop follows Pi's `packages/agent/src/agent-loop.ts`: there is no fixed tool-step or tool-call limit. It continues while new calls arrive and stops on natural completion, error/abort, an explicit end decision, or user cancellation. Output-size, validation, path/revision, exclusive-round, and cancellation policies provide the safety boundaries instead of an arbitrary round cutoff.
 

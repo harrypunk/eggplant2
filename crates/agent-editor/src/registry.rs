@@ -1,14 +1,13 @@
 use std::{collections::BTreeMap, fmt, sync::Arc};
 
-use editor::EditorChange;
 use eggplant_agent::{ToolCall, ToolConcurrency, ToolDescriptor, ToolId, ToolResult};
 
-use super::{GrepTool, ReadTool, ToolContext, host::AgentHost};
+use super::{AgentChange, GrepTool, ReadTool, ToolContext, ToolRoundError, host::AgentHost};
 
 #[derive(Debug)]
 pub struct ToolOutcome {
     pub result: ToolResult,
-    pub change: Option<EditorChange>,
+    pub change: Option<AgentChange>,
 }
 
 impl ToolOutcome {
@@ -19,7 +18,7 @@ impl ToolOutcome {
         }
     }
 
-    pub fn edited(result: ToolResult, change: EditorChange) -> Self {
+    pub fn edited(result: ToolResult, change: AgentChange) -> Self {
         Self {
             result,
             change: Some(change),
@@ -125,7 +124,7 @@ impl ToolRegistry {
             .collect()
     }
 
-    pub fn validate_round(&self, calls: &[ToolCall]) -> Result<(), String> {
+    pub fn validate_round(&self, calls: &[ToolCall]) -> Result<(), ToolRoundError> {
         let call_ids = calls
             .iter()
             .map(|call| call.id.as_str())
@@ -137,7 +136,7 @@ impl ToolRegistry {
                     && call.arguments.len() <= self.max_argument_bytes
             });
         if !valid {
-            return Err("provider emitted an invalid tool call".to_string());
+            return Err(ToolRoundError::InvalidCall);
         }
         let exclusive = calls.iter().any(|call| {
             self.tools
@@ -145,7 +144,7 @@ impl ToolRegistry {
                 .is_some_and(|tool| tool.descriptor().concurrency == ToolConcurrency::Exclusive)
         });
         if exclusive && calls.len() != 1 {
-            return Err("exclusive tool must be the only tool call in its round".to_string());
+            return Err(ToolRoundError::ExclusiveBatch);
         }
         Ok(())
     }
@@ -187,7 +186,7 @@ impl Default for ToolRegistry {
 }
 
 impl super::AgentToolRuntime for ToolRegistry {
-    fn validate_round(&self, calls: &[ToolCall]) -> Result<(), String> {
+    fn validate_round(&self, calls: &[ToolCall]) -> Result<(), ToolRoundError> {
         ToolRegistry::validate_round(self, calls)
     }
 

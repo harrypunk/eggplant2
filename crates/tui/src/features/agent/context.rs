@@ -1,3 +1,5 @@
+use eggplant_agent_editor::AgentBufferId;
+
 use super::{
     EditorContext,
     tools::{BufferContext, ToolContext},
@@ -22,7 +24,7 @@ pub(crate) fn editor_context(model: &Model) -> Option<EditorContext> {
         .map(|position| position.line + 1)
         .unwrap_or(1);
     Some(EditorContext {
-        buffer,
+        buffer: AgentBufferId::from_raw(buffer.as_raw()),
         path: path.to_path_buf(),
         revision,
         line,
@@ -51,8 +53,12 @@ pub(crate) fn tool_context(model: &Model) -> Option<ToolContext> {
         .filter_map(|buffer_id| {
             let path = model.editor.buffer_path(buffer_id)?.to_path_buf();
             let snapshot = model.editor.buffer_text_snapshot(buffer_id)?;
-            path.starts_with(&root)
-                .then_some(BufferContext { path, snapshot })
+            path.starts_with(&root).then_some(BufferContext {
+                buffer_id: AgentBufferId::from_raw(buffer_id.as_raw()),
+                path,
+                revision: snapshot.revision,
+                text: snapshot.text,
+            })
         })
         .collect();
     Some(ToolContext { root, buffers })

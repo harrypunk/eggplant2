@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use eggplant_agent::{ToolCall, ToolConcurrency, ToolDescriptor, ToolResult, ToolResultStatus};
-use eggplant_agent_editor::{AgentHost, ToolContext};
+use eggplant_agent_editor::{AgentHost, ToolContext, ToolRoundError};
 
 use super::*;
 
@@ -69,15 +69,13 @@ fn standard_descriptors_drive_shared_and_exclusive_round_policy() {
             .all(|descriptor| descriptor.concurrency == ToolConcurrency::Exclusive)
     );
     assert!(registry.validate_round(&[call("write-1", "write")]).is_ok());
-    assert!(
-        registry
-            .validate_round(&[call("read-1", "read"), call("write-1", "write")])
-            .is_err()
+    assert_eq!(
+        registry.validate_round(&[call("read-1", "read"), call("write-1", "write")]),
+        Err(ToolRoundError::ExclusiveBatch)
     );
-    assert!(
-        registry
-            .validate_round(&[call("same", "read"), call("same", "grep")])
-            .is_err()
+    assert_eq!(
+        registry.validate_round(&[call("same", "read"), call("same", "grep")]),
+        Err(ToolRoundError::InvalidCall)
     );
 }
 

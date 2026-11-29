@@ -13,13 +13,16 @@ mod storage;
 mod tools;
 mod write;
 
-pub use context::{BufferContext, EditorContext, ToolContext};
+pub use context::{AgentBufferId, BufferContext, EditorContext, ToolContext};
 pub use create::FileCreation;
 pub use execution::{
     ToolExecutionContext, ToolExecutionOutcome, ToolExecutionResult, ToolExecutor,
 };
 pub use grep::{GrepTool, MAX_GREP_MATCHES};
-pub use host::{AgentEditorError, AgentHost, CreateTextFile, WorkspaceTextReplacement};
+pub use host::{
+    AgentChange, AgentEditorError, AgentHost, BufferBinding, CreateTextFile,
+    WorkspaceTextReplacement,
+};
 pub use read::ReadTool;
 pub use registry::{
     AgentTool, MainThreadTool, PreparedTool, ToolOutcome, ToolRegistry, ToolRegistryError,
@@ -31,7 +34,7 @@ pub use storage::{
 };
 pub use tools::{
     AgentToolRuntime, ImmediateTool, MAX_ARGUMENT_BYTES, MAX_FILE_BYTES, SourceText,
-    ToolPreparation, bound_result, display_path, error, parse_arguments, resolve, source_text,
-    truncate_result,
+    ToolPreparation, ToolRoundError, bound_result, display_path, error, parse_arguments, resolve,
+    source_text, truncate_result,
 };
 pub use write::ExactReplacement;

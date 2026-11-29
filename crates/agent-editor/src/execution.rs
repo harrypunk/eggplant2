@@ -104,7 +104,7 @@ impl<'a, C: ToolExecutionContext> ToolExecutor<'a, C> {
         let call = self.call.clone();
         registry
             .validate_round(std::slice::from_ref(&call))
-            .map_err(ToolExecutionFailure::new)?;
+            .map_err(|error| ToolExecutionFailure::new(error.to_string()))?;
         let provider = context
             .runtime()
             .provider()
@@ -116,12 +116,17 @@ impl<'a, C: ToolExecutionContext> ToolExecutor<'a, C> {
         let snapshot = context
             .tool_context()
             .ok_or_else(|| ToolExecutionFailure::new("agent tool context is unavailable"))?;
-        let outcome = match registry.prepare(&call, &snapshot) {
+        let crate::ToolOutcome { result, change } = match registry.prepare(&call, &snapshot) {
             PreparedTool::Immediate(result) => crate::ToolOutcome::immediate(result),
             PreparedTool::MainThread(operation) => operation.execute(context.host()),
         };
+        let change = change.map(|change| EditorChange {
+            buffer_id: editor::BufferId::from_raw(change.buffer_id.as_raw()),
+            path: change.path,
+            revision: change.revision,
+        });
         let result = bound_result(
-            outcome.result,
+            result,
             MAX_TOOL_OUTPUT.saturating_sub(continuation.tool_output),
         );
         let fresh_context = match context.tool_context() {
@@ -130,7 +135,7 @@ impl<'a, C: ToolExecutionContext> ToolExecutor<'a, C> {
                 return Err(ToolExecutionFailure::new(
                     "fresh tool context is unavailable after tool execution",
                 )
-                .after_edit(outcome.change));
+                .after_edit(change));
             }
         };
         context
@@ -140,7 +145,7 @@ impl<'a, C: ToolExecutionContext> ToolExecutor<'a, C> {
         let cancellation = context.runtime_mut().begin_cancellation();
         let thinking_id = context.runtime().thinking_id();
         Ok(ToolExecutionOutcome {
-            change: outcome.change,
+            change,
             resume: AgentRun {
                 run_id,
                 prompt: String::new(),

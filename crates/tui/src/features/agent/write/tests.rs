@@ -1,6 +1,6 @@
-use editor::{BufferId, BufferTextSnapshot};
+use editor::BufferId;
 use eggplant_agent::{ToolCall, ToolResultStatus};
-use eggplant_agent_editor::ToolContext;
+use eggplant_agent_editor::{AgentBufferId, ToolContext};
 
 use super::*;
 use crate::{
@@ -39,12 +39,10 @@ fn preparation_is_immutable_and_requires_a_unique_match() {
     let mut model = Model::default();
     let buffer_id = create_buffer(&mut model, "before");
     let buffer = BufferContext {
+        buffer_id: AgentBufferId::from_raw(buffer_id.as_raw()),
         path,
-        snapshot: BufferTextSnapshot {
-            buffer_id,
-            revision: 2,
-            text: "before".to_string(),
-        },
+        revision: 2,
+        text: "before".to_string(),
     };
     let tool = ExactReplacement::new();
     let prepared = tool
@@ -60,7 +58,7 @@ fn preparation_is_immutable_and_requires_a_unique_match() {
     );
 
     let mut duplicate = buffer;
-    duplicate.snapshot.text = "before before".to_string();
+    duplicate.text = "before before".to_string();
     assert!(
         tool.prepare(
             &call(buffer_id, 2, "before", "after"),

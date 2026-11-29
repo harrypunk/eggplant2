@@ -6,7 +6,7 @@ use eggplant_agent::{
     StructuredErrorClassifier, ToolResult, ToolResultStatus,
 };
 
-use super::{AgentToolRuntime, ToolContext, ToolPreparation};
+use super::{AgentToolRuntime, ToolContext, ToolPreparation, ToolRoundError};
 
 pub const MAX_TOOL_OUTPUT: usize = 100 * 1024;
 
@@ -188,12 +188,17 @@ impl RunProgress {
             (Some(error), _, _) => RoundAction::Stop(Some(AgentEvent::Failed(error))),
             (None, true, _) => RoundAction::Stop(None),
             (None, false, true) => RoundAction::Stop(Some(AgentEvent::Complete)),
-            (None, false, false) => {
-                match self.with_tool_round(prompt, text, calls.clone(), tools) {
-                    Ok(progress) => RoundAction::Tools(progress, calls),
-                    Err(error) => RoundAction::Stop(Some(AgentEvent::Failed(error))),
+            (None, false, false) => match tools.validate_round(&calls) {
+                Err(error @ ToolRoundError::InvalidCall) => {
+                    RoundAction::Stop(Some(AgentEvent::Failed(error.to_string())))
                 }
-            }
+                Ok(()) | Err(ToolRoundError::ExclusiveBatch) => {
+                    match self.record_tool_round(prompt, text, calls.clone()) {
+                        Ok(progress) => RoundAction::Tools(progress, calls),
+                        Err(error) => RoundAction::Stop(Some(AgentEvent::Failed(error))),
+                    }
+                }
+            },
         }
     }
 
@@ -204,6 +209,18 @@ impl RunProgress {
         calls: Vec<eggplant_agent::ToolCall>,
         tools: &dyn AgentToolRuntime,
     ) -> Result<Self, String> {
+        tools
+            .validate_round(&calls)
+            .map_err(|error| error.to_string())?;
+        self.record_tool_round(prompt, text, calls)
+    }
+
+    fn record_tool_round(
+        self,
+        prompt: &str,
+        text: String,
+        calls: Vec<eggplant_agent::ToolCall>,
+    ) -> Result<Self, String> {
         let Self {
             step,
             history,
@@ -212,7 +229,6 @@ impl RunProgress {
             thinking_id,
         } = self;
         require(tool_output < MAX_TOOL_OUTPUT, "tool output limit reached")?;
-        tools.validate_round(&calls)?;
         let history = match step {
             0 => history
                 .into_iter()

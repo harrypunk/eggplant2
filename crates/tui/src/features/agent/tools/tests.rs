@@ -1,6 +1,6 @@
 use crate::data_object::Model;
-use editor::BufferTextSnapshot;
 use eggplant_agent::{ToolCall, ToolResult, ToolResultStatus};
+use eggplant_agent_editor::AgentBufferId;
 
 use super::*;
 
@@ -70,12 +70,10 @@ fn read_and_grep_can_use_the_current_buffer_snapshot() {
     let context = ToolContext {
         root: directory.path().to_path_buf(),
         buffers: vec![BufferContext {
+            buffer_id: AgentBufferId::from_raw(buffer.as_raw()),
             path,
-            snapshot: BufferTextSnapshot {
-                buffer_id: buffer,
-                revision: 2,
-                text: "changed HELLO".to_string(),
-            },
+            revision: 2,
+            text: "changed HELLO".to_string(),
         }],
     };
     let result = execute(&call("read", r#"{"path":"main.rs"}"#), &context);

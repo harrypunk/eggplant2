@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10, M11.1/M11.2, M12, M13, and M14.1 are complete; M14.2 implementation is in review with live-provider smoke verification pending; broader shell separation is deferred to M15
+Current baseline: M10, M11.1/M11.2, M12, M13, and M14.1–M14.3 are complete; the consecutive-create Helix panic is an active editor-safety blocker; broader shell separation is deferred to M15
 
 ## Purpose
 
@@ -643,7 +643,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 14: Reliable agent tool-call lifecycle
 
-**Status: M14.1 complete; M14.2 action-policy implementation is in review, with live-provider smoke verification pending.** Total handoff outcomes, lifecycle visibility, retry safety/visibility, and the failure matrix are implemented. SQLite evidence showed successful historical writes but newer explanation-only runs with no tool calls; the current gap is provider behavior, not handoff execution.
+**Status: M14.1–M14.3 are complete; the reported Helix changeset panic is an active editor-safety blocker before M14.4.** Tool handoffs, recovery, action-oriented instructions, and neutral tool-package contracts are implemented. Live Kimi K3 smoke run 40 created and read back an exact-content file, then reported the confirmed result honestly.
 
 **Goal:** every accepted provider round and tool handoff has an explicit, observable terminal or continuation outcome, including cancellation and infrastructure failure. Build on M13's application boundary and follow Pi's ordered lifecycle without copying its extension/session-tree machinery.
 
@@ -659,13 +659,25 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 #### M14.2 — Action-oriented tool invocation
 
+**Status: complete.** Typed request serialization and the live-provider mutation/read-back smoke both passed.
+
 - [x] Add concise provider-neutral coding-agent instructions, serialized once as a system message by the OpenAI-compatible adapter on initial and tool-continuation requests.
 - [x] Instruct the model to use available tools when a prompt requests or clearly implies workspace changes, inspect before mutation, and report actual results instead of merely presenting code.
 - [x] Preserve direct text answers for explanation-only questions; do not force tool invocation globally with `tool_choice=required`.
 - [x] Test system-message serialization across initial/follow-up rounds and the localhost HTTP request shape.
-- [ ] Run a live-provider smoke test demonstrating an actual create/write followed by an honest summary.
+- [x] Return corrective tool results for exclusive batches without executing their mutations; keep malformed or duplicate-call rounds terminal.
+- [x] Run a live-provider smoke test demonstrating an actual create/write followed by an honest summary.
 
-#### M14.3 — Pi-style failed-turn recovery
+#### M14.3 — Neutral tool-package boundary
+
+**Status: complete.** Low-level editor/application types are removed from the tool-author SPI without moving orchestration into tool packages.
+
+- [x] Use agent-owned buffer IDs, owned text snapshots, buffer/revision bindings, and confirmed-change receipts in tool-facing contexts and outcomes.
+- [x] Expose high-level workspace replacement and file-creation requests without public `ExactTextReplacement`, `EditorChange`, `BufferTextSnapshot`, or `CreateTarget` types.
+- [x] Keep editor conversion, save/language effects, runtime orchestration, and persistence behind application-integrator adapters.
+- [x] Verify the workspace and an external-consumer-style custom tool; defer a separate `agent-tools` crate until a real package consumer requires it.
+
+#### M14.4 — Pi-style failed-turn recovery
 
 - [ ] Extend retry beyond pristine rounds to failed assistant turns after partial text/thinking, while preventing duplicated visible output and provider history.
 - [ ] Preserve failed attempts for display/storage diagnostics but omit them from the next model projection, following Pi's recovery-attempt policy.

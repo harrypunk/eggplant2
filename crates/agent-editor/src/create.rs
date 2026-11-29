@@ -76,8 +76,8 @@ impl AgentTool for FileCreation {
         let relative = target.relative().to_path_buf();
         Ok(PreparedTool::MainThread(Box::new(PreparedFileCreation {
             call: call.clone(),
-            relative,
-            request: CreateTextFile::new(context.root.clone(), target, arguments.content),
+            relative: relative.clone(),
+            request: CreateTextFile::new(context.root.clone(), relative, arguments.content),
         })))
     }
 }

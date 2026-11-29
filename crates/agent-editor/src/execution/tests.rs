@@ -1,13 +1,15 @@
 use std::{cell::RefCell, collections::VecDeque, sync::Arc};
 
-use editor::{BufferId, EditorChange, ExactTextReplacement};
+use editor::BufferId;
 use eggplant_agent::{
     AgentContinuation, AgentEvent, AgentEventSink, AgentProvider, AgentRequest, AgentStreamFuture,
     RunStatus, ToolCall,
 };
 
 use super::*;
-use crate::{AgentEditorError, CreateTextFile, WorkspaceTextReplacement};
+use crate::{
+    AgentBufferId, AgentChange, AgentEditorError, CreateTextFile, WorkspaceTextReplacement,
+};
 
 #[derive(Debug)]
 struct TestProvider;
@@ -28,10 +30,10 @@ struct TestHost {
 }
 
 impl TestHost {
-    fn change(&self, path: &std::path::Path) -> Result<EditorChange, AgentEditorError> {
+    fn change(&self, path: &std::path::Path) -> Result<AgentChange, AgentEditorError> {
         if self.edit {
-            Ok(EditorChange {
-                buffer_id: BufferId::from_raw(1),
+            Ok(AgentChange {
+                buffer_id: AgentBufferId::from_raw(1),
                 path: path.to_path_buf(),
                 revision: 2,
             })
@@ -42,24 +44,17 @@ impl TestHost {
 }
 
 impl AgentHost for TestHost {
-    fn replace_exact_text(
-        &mut self,
-        request: ExactTextReplacement<'_>,
-    ) -> Result<EditorChange, AgentEditorError> {
-        self.change(request.path)
-    }
-
     fn replace_workspace_text(
         &mut self,
         request: WorkspaceTextReplacement,
-    ) -> Result<EditorChange, AgentEditorError> {
+    ) -> Result<AgentChange, AgentEditorError> {
         self.change(request.path())
     }
 
     fn create_text_file(
         &mut self,
         _request: CreateTextFile,
-    ) -> Result<EditorChange, AgentEditorError> {
+    ) -> Result<AgentChange, AgentEditorError> {
         Err(AgentEditorError::new("unused host"))
     }
 }
