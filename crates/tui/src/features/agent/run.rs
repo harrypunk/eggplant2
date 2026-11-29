@@ -1,8 +1,9 @@
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use eggplant_agent::{
-    AgentContinuation, AgentEvent, AgentProvider, AgentRequest, CancellationToken, ProviderMessage,
-    RunId, ToolResult, ToolResultStatus,
+    AgentContinuation, AgentError, AgentEvent, AgentProvider, AgentRequest, CancellationToken,
+    ProviderMessage, RetryErrorClassifier, RetryExecutor, RetryOutcome, RunId,
+    StructuredErrorClassifier, ToolResult, ToolResultStatus,
 };
 
 use super::{EditorContext, registry::ToolRegistry, tools::ToolContext};
@@ -78,6 +79,7 @@ pub(crate) struct ProviderAgentRun {
     pub(crate) tools: Arc<ToolRegistry>,
     pub(crate) context: ToolContext,
     pub(crate) progress: RunProgress,
+    pub(crate) retry: Arc<RetryExecutor>,
 }
 
 #[derive(Clone, Default)]
@@ -94,11 +96,41 @@ pub(crate) struct ProviderRound {
     pub(crate) text: String,
     pub(crate) calls: Vec<eggplant_agent::ToolCall>,
     pub(crate) terminal: Option<RoundTerminal>,
+    pub(crate) observed_event: bool,
 }
 
 pub(crate) enum RoundTerminal {
     Complete,
     Failed(String),
+}
+
+struct RoundFailure {
+    error: AgentError,
+    round: ProviderRound,
+}
+
+type EventSink = dyn FnMut(AgentEvent) + Send + 'static;
+type SharedEventSink<'a> = Arc<std::sync::Mutex<&'a mut EventSink>>;
+
+fn forward_event(emit: &SharedEventSink<'_>, event: AgentEvent) {
+    // Providers invoke this synchronously. The lock never crosses an `.await`.
+    let mut emit = emit
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    (**emit)(event);
+}
+
+#[derive(Debug)]
+struct PreEventClassifier(StructuredErrorClassifier);
+
+impl RetryErrorClassifier<Box<RoundFailure>> for PreEventClassifier {
+    fn is_retryable(&self, failure: &Box<RoundFailure>) -> bool {
+        !failure.round.observed_event && self.0.is_retryable(&failure.error)
+    }
+
+    fn retry_after(&self, failure: &Box<RoundFailure>) -> Option<std::time::Duration> {
+        self.0.retry_after(&failure.error)
+    }
 }
 
 pub(crate) enum RoundAction {
@@ -152,6 +184,26 @@ impl ProviderRound {
             },
         }
     }
+
+    fn observe(&mut self, event: AgentEvent) -> Option<AgentEvent> {
+        // Conservatively disable retry after any provider event, including an empty delta.
+        self.observed_event = true;
+        let (next, outgoing) = std::mem::take(self).apply(event);
+        *self = next;
+        outgoing
+    }
+
+    fn finish(self, result: Result<(), AgentError>) -> Result<Self, Box<RoundFailure>> {
+        match result {
+            // EOF without an explicit terminal event is a failed attempt, never success.
+            Ok(()) if self.terminal.is_none() => Err(Box::new(RoundFailure {
+                error: AgentError::incomplete_stream("provider stream ended before completion"),
+                round: self,
+            })),
+            Ok(()) => Ok(self),
+            Err(error) => Err(Box::new(RoundFailure { error, round: self })),
+        }
+    }
 }
 
 impl RunProgress {
@@ -179,6 +231,7 @@ impl RunProgress {
             text,
             calls,
             terminal,
+            observed_event: _,
         } = round;
         let failure = result
             .err()
@@ -339,24 +392,52 @@ impl ProviderAgentRun {
         })
     }
 
-    async fn stream_round(
+    async fn stream_attempt(
         &self,
         request: AgentRequest,
-        emit: &mut (impl FnMut(AgentEvent) + Send + 'static),
-    ) -> (Result<(), eggplant_agent::AgentError>, ProviderRound) {
+        emit: SharedEventSink<'_>,
+    ) -> Result<ProviderRound, Box<RoundFailure>> {
         let mut round = ProviderRound::default();
         let result = self
             .provider
             .stream(
                 request,
                 Box::new(|event| {
-                    let (next, outgoing) = std::mem::take(&mut round).apply(event);
-                    round = next;
-                    outgoing.into_iter().for_each(&mut *emit);
+                    round
+                        .observe(event)
+                        .into_iter()
+                        .for_each(|event| forward_event(&emit, event));
                 }),
             )
             .await;
-        (result, round)
+        round.finish(result)
+    }
+
+    async fn stream_round(
+        &self,
+        request: AgentRequest,
+        emit: &mut (impl FnMut(AgentEvent) + Send + 'static),
+    ) -> (Result<(), AgentError>, ProviderRound) {
+        // Only the sink is shared between sequential attempts; every attempt owns a fresh round.
+        let emit: SharedEventSink<'_> = Arc::new(std::sync::Mutex::new(emit));
+        let classifier = PreEventClassifier(StructuredErrorClassifier);
+        let outcome = self
+            .retry
+            .execute(
+                || self.stream_attempt(request.clone(), emit.clone()),
+                &classifier,
+                self.cancellation.clone(),
+            )
+            .await;
+        match outcome {
+            RetryOutcome::Success(round) => (Ok(()), round),
+            RetryOutcome::Failure(failure) => {
+                let RoundFailure { error, round } = *failure;
+                (Err(error), round)
+            }
+            // Cancellation is already reflected by the run token; partial events were forwarded.
+            RetryOutcome::Cancelled => (Ok(()), ProviderRound::default()),
+        }
     }
 
     fn execute_calls(
@@ -544,6 +625,7 @@ mod tests {
                 arguments: r#"{"path":"main.rs"}"#.to_string(),
             }],
             terminal: None,
+            observed_event: false,
         };
 
         let action = RunProgress::default().prepare(
@@ -609,6 +691,123 @@ mod tests {
         );
     }
 
+    #[derive(Debug, Clone, Copy)]
+    enum FirstAttempt {
+        HttpFailure,
+        EmptyEof,
+        FailureAfterText,
+    }
+
+    #[derive(Debug)]
+    struct RetryProvider {
+        first: FirstAttempt,
+        attempts: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl AgentProvider for RetryProvider {
+        fn stream<'a>(
+            &'a self,
+            _request: AgentRequest,
+            mut on_event: Box<dyn FnMut(AgentEvent) + Send + 'a>,
+        ) -> Pin<Box<dyn Future<Output = Result<(), AgentError>> + Send + 'a>> {
+            Box::pin(async move {
+                if self
+                    .attempts
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                    == 0
+                {
+                    match self.first {
+                        FirstAttempt::HttpFailure => {
+                            return Err(AgentError::http(503, "service unavailable"));
+                        }
+                        FirstAttempt::EmptyEof => return Ok(()),
+                        FirstAttempt::FailureAfterText => {
+                            on_event(AgentEvent::TextDelta("partial".to_string()));
+                            return Err(AgentError::transport("stream failed"));
+                        }
+                    }
+                }
+                on_event(AgentEvent::TextDelta("recovered".to_string()));
+                on_event(AgentEvent::Complete);
+                Ok(())
+            })
+        }
+    }
+
+    async fn drive_retry(first: FirstAttempt) -> (Vec<AgentEvent>, usize) {
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let run = ProviderAgentRun {
+            run_id: RunId(1),
+            prompt: "question".to_string(),
+            cancellation: CancellationToken::default(),
+            provider: Arc::new(RetryProvider {
+                first,
+                attempts: attempts.clone(),
+            }),
+            tools: Arc::new(ToolRegistry::standard()),
+            context: ToolContext::default(),
+            progress: RunProgress::default(),
+            retry: Arc::new(RetryExecutor::new(
+                eggplant_agent::RetryPolicy {
+                    base_delay: Duration::ZERO,
+                    max_delay: Duration::ZERO,
+                    ..eggplant_agent::RetryPolicy::default()
+                },
+                Arc::new(super::super::retry::TokioRetryWaiter),
+            )),
+        };
+        run.drive({
+            let events = events.clone();
+            move |event| events.lock().unwrap().push(event)
+        })
+        .await;
+        let events = events.lock().unwrap().clone();
+        (events, attempts.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    #[tokio::test]
+    async fn retries_http_failure_before_any_provider_event() {
+        let (events, attempts) = drive_retry(FirstAttempt::HttpFailure).await;
+
+        assert_eq!(attempts, 2);
+        assert_eq!(
+            events,
+            vec![
+                AgentEvent::TextDelta("recovered".to_string()),
+                AgentEvent::Complete,
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn retries_empty_stream_that_ends_before_completion() {
+        let (events, attempts) = drive_retry(FirstAttempt::EmptyEof).await;
+
+        assert_eq!(attempts, 2);
+        assert_eq!(
+            events,
+            vec![
+                AgentEvent::TextDelta("recovered".to_string()),
+                AgentEvent::Complete,
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn never_retries_after_provider_events_were_emitted() {
+        let (events, attempts) = drive_retry(FirstAttempt::FailureAfterText).await;
+
+        assert_eq!(attempts, 1);
+        assert_eq!(
+            events,
+            vec![
+                AgentEvent::TextDelta("partial".to_string()),
+                AgentEvent::Failed("stream failed".to_string()),
+            ]
+        );
+    }
+
     #[tokio::test]
     async fn async_execution_publishes_text_before_the_run_completes() {
         let resume = Arc::new(Notify::new());
@@ -629,6 +828,7 @@ mod tests {
             tools: Arc::new(ToolRegistry::standard()),
             context: ToolContext::default(),
             progress: RunProgress::default(),
+            retry: model.agent.runtime().retry_executor(),
         };
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
         Box::new(run).execute(sender);
@@ -675,6 +875,7 @@ mod tests {
             tools: Arc::new(ToolRegistry::standard()),
             context: ToolContext::default(),
             progress: RunProgress::default(),
+            retry: model.agent.runtime().retry_executor(),
         };
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
         Box::new(run).execute(sender);

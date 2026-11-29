@@ -8,6 +8,10 @@ use crate::{AgentError, AgentErrorKind, CancellationToken};
 /// require them to encode transport metadata in display strings.
 pub trait RetryErrorClassifier<E: ?Sized>: std::fmt::Debug + Send + Sync {
     fn is_retryable(&self, error: &E) -> bool;
+
+    fn retry_after(&self, _error: &E) -> Option<Duration> {
+        None
+    }
 }
 
 /// Default core classification using structured error metadata only.
@@ -32,6 +36,10 @@ impl RetryErrorClassifier<AgentError> for StructuredErrorClassifier {
             | AgentErrorKind::InvalidResponse
             | AgentErrorKind::Provider => false,
         }
+    }
+
+    fn retry_after(&self, error: &AgentError) -> Option<Duration> {
+        error.retry_after()
     }
 }
 
@@ -94,28 +102,20 @@ pub enum RetryOutcome<T, E> {
 /// The policy owns retry budget/backoff, the classifier owns error semantics, and the
 /// waiter owns runtime timers. This executor never sleeps or classifies errors directly.
 #[derive(Debug)]
-pub struct RetryExecutor<E> {
+pub struct RetryExecutor {
     policy: RetryPolicy,
-    classifier: Arc<dyn RetryErrorClassifier<E>>,
     waiter: Arc<dyn RetryWaiter>,
 }
 
-impl<E> RetryExecutor<E> {
-    pub fn new(
-        policy: RetryPolicy,
-        classifier: Arc<dyn RetryErrorClassifier<E>>,
-        waiter: Arc<dyn RetryWaiter>,
-    ) -> Self {
-        Self {
-            policy,
-            classifier,
-            waiter,
-        }
+impl RetryExecutor {
+    pub fn new(policy: RetryPolicy, waiter: Arc<dyn RetryWaiter>) -> Self {
+        Self { policy, waiter }
     }
 
-    pub async fn execute<T, F, Fut>(
+    pub async fn execute<T, E, F, Fut>(
         &self,
         mut operation: F,
+        classifier: &dyn RetryErrorClassifier<E>,
         cancellation: CancellationToken,
     ) -> RetryOutcome<T, E>
     where
@@ -134,10 +134,7 @@ impl<E> RetryExecutor<E> {
                 Err(error) => error,
             };
 
-            let schedule = match self
-                .policy
-                .decide(retry_attempt, &error, self.classifier.as_ref())
-            {
+            let schedule = match self.policy.decide(retry_attempt, &error, classifier) {
                 RetryDecision::Stop => return RetryOutcome::Failure(error),
                 RetryDecision::Retry(schedule) => schedule,
             };
@@ -165,10 +162,14 @@ impl RetryPolicy {
             return RetryDecision::Stop;
         }
         let attempt = retry_attempt + 1;
+        let delay = classifier
+            .retry_after(error)
+            .unwrap_or_else(|| self.delay(attempt))
+            .min(self.max_delay);
         RetryDecision::Retry(RetrySchedule {
             attempt,
             max_retries: self.max_retries,
-            delay: self.delay(attempt),
+            delay,
         })
     }
 
@@ -204,7 +205,7 @@ mod tests {
     fn executor(
         max_retries: usize,
         wait_outcome: RetryWaitOutcome,
-    ) -> (RetryExecutor<AgentError>, Arc<RecordingWaiter>) {
+    ) -> (RetryExecutor, Arc<RecordingWaiter>) {
         let waiter = Arc::new(RecordingWaiter {
             outcome: wait_outcome,
             delays: Mutex::new(Vec::new()),
@@ -215,10 +216,7 @@ mod tests {
             max_delay: Duration::ZERO,
             ..RetryPolicy::default()
         };
-        (
-            RetryExecutor::new(policy, Arc::new(StructuredErrorClassifier), waiter.clone()),
-            waiter,
-        )
+        (RetryExecutor::new(policy, waiter.clone()), waiter)
     }
 
     #[test]
@@ -254,6 +252,32 @@ mod tests {
             RetryDecision::Retry(RetrySchedule {
                 attempt: 6,
                 max_retries: 10,
+                delay: Duration::from_secs(60),
+            })
+        );
+    }
+
+    #[test]
+    fn provider_requested_delay_is_used_and_capped() {
+        let policy = RetryPolicy::default();
+        let classifier = StructuredErrorClassifier;
+        let retry = AgentError::http(429, "rate limited")
+            .with_retry_after(Some(Duration::from_millis(2500)));
+        assert_eq!(
+            policy.decide(0, &retry, &classifier),
+            RetryDecision::Retry(RetrySchedule {
+                attempt: 1,
+                max_retries: 3,
+                delay: Duration::from_millis(2500),
+            })
+        );
+
+        let retry = retry.with_retry_after(Some(Duration::from_secs(120)));
+        assert_eq!(
+            policy.decide(0, &retry, &classifier),
+            RetryDecision::Retry(RetrySchedule {
+                attempt: 1,
+                max_retries: 3,
                 delay: Duration::from_secs(60),
             })
         );
@@ -341,6 +365,7 @@ mod tests {
                         }
                     }
                 },
+                &StructuredErrorClassifier,
                 CancellationToken::default(),
             )
             .await;
@@ -364,6 +389,7 @@ mod tests {
                     attempts.set(attempts.get() + 1);
                     async { Err::<(), _>(AgentError::http(400, "bad request")) }
                 },
+                &StructuredErrorClassifier,
                 CancellationToken::default(),
             )
             .await;
@@ -386,6 +412,7 @@ mod tests {
                     attempts.set(attempts.get() + 1);
                     async { Err::<(), _>(AgentError::http(503, "service unavailable")) }
                 },
+                &StructuredErrorClassifier,
                 CancellationToken::default(),
             )
             .await;
@@ -408,6 +435,7 @@ mod tests {
                     attempts.set(attempts.get() + 1);
                     async { Err::<(), _>(AgentError::http(503, "service unavailable")) }
                 },
+                &StructuredErrorClassifier,
                 CancellationToken::default(),
             )
             .await;
@@ -430,6 +458,7 @@ mod tests {
                     attempts.set(attempts.get() + 1);
                     async { Ok::<(), AgentError>(()) }
                 },
+                &StructuredErrorClassifier,
                 cancellation,
             )
             .await;

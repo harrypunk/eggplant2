@@ -1,6 +1,6 @@
 use crate::{CancellationToken, ProviderMessage, ThinkingId};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct AgentRequest {
     /// Current user prompt for a new run; empty for a complete-history follow-up.
     pub prompt: String,

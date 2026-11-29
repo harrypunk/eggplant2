@@ -3,12 +3,12 @@ use std::sync::Arc;
 use eggplant_agent::{
     AgentContinuation, AgentEvent, AgentProvider, AgentSession, CancellationToken, ContextCapacity,
     ContextProjection, ConversationContextPolicy, FullContext, MessageRole, ProviderMessage,
-    RequestContext, RunId, SessionId, SessionRestoreError, SessionSnapshot, ThinkingId,
-    ThinkingOption, ToolCall,
+    RequestContext, RetryExecutor, RetryPolicy, RunId, SessionId, SessionRestoreError,
+    SessionSnapshot, ThinkingId, ThinkingOption, ToolCall,
 };
 use eggplant_agent_storage::SessionStore;
 
-use super::{EditorContext, registry::ToolRegistry, run::AgentRunState};
+use super::{EditorContext, registry::ToolRegistry, retry::TokioRetryWaiter, run::AgentRunState};
 
 /// Runtime state and lifecycle operations independent of Agent presentation.
 #[derive(Debug)]
@@ -27,6 +27,7 @@ pub struct AgentRuntime {
     provider_name: String,
     model: Option<String>,
     thinking_id: Option<ThinkingId>,
+    retry: Arc<RetryExecutor>,
 }
 
 impl Default for AgentRuntime {
@@ -46,6 +47,13 @@ impl Default for AgentRuntime {
             provider_name: "fake".to_string(),
             model: None,
             thinking_id: None,
+            retry: Arc::new(RetryExecutor::new(
+                RetryPolicy {
+                    enabled: false,
+                    ..RetryPolicy::default()
+                },
+                Arc::new(TokioRetryWaiter),
+            )),
         }
     }
 }
@@ -249,6 +257,14 @@ impl AgentRuntime {
             .and_then(|provider| provider.token_estimator())
             .map_or(request, |estimator| request.with_estimator(estimator));
         self.context_policy.project_request(request)
+    }
+
+    pub(crate) fn retry_executor(&self) -> Arc<RetryExecutor> {
+        self.retry.clone()
+    }
+
+    pub fn set_retry_policy(&mut self, policy: RetryPolicy) {
+        self.retry = Arc::new(RetryExecutor::new(policy, Arc::new(TokioRetryWaiter)));
     }
 
     pub(crate) fn tools(&self) -> Arc<ToolRegistry> {

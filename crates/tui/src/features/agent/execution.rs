@@ -87,6 +87,7 @@ impl<'a, C: ToolExecutionContext> ToolExecutor<'a, C> {
                 thinking_id,
                 ..RunProgress::from(continuation).with_results(vec![result])
             },
+            retry: context.runtime().retry_executor(),
         });
         Effect::combine(after_edit, Some(resume))
     }

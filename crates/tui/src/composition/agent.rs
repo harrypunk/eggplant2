@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use color_eyre::eyre::{bail, eyre};
-use eggplant_agent::{AgentProvider, CancellationToken, ToolDescriptor};
+use eggplant_agent::{AgentProvider, CancellationToken, RetryPolicy, ToolDescriptor};
 use eggplant_agent_openai::{OpenAiConfig, OpenAiProvider};
 use eggplant_agent_storage::{
     ModelCatalogStore, ProviderCredentialStore, RecentQuery, SessionStore,
@@ -19,10 +19,9 @@ use crate::{
 
 /// Configure agent persistence and the statically selected provider before terminal startup.
 pub async fn configure(config: &Config, model: &mut Model) -> color_eyre::Result<()> {
-    model
-        .agent
-        .runtime_mut()
-        .set_tool_registry(Arc::new(ToolRegistry::standard()));
+    let runtime = model.agent.runtime_mut();
+    runtime.set_retry_policy(RetryPolicy::default());
+    runtime.set_tool_registry(Arc::new(ToolRegistry::standard()));
     model.openai_factory = Some(Arc::new(OpenAiFactory::new(
         config.features.agent.context_window,
         model.agent.runtime().tool_descriptors(),

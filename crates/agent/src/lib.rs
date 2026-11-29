@@ -18,7 +18,7 @@ mod thinking;
 mod tool;
 mod usage;
 
-pub use cancellation::CancellationToken;
+pub use cancellation::{CancellationToken, CancellationWait};
 pub use context::{
     BoundedContext, ContextCapacity, ContextMeasurement, ContextProjection,
     ConversationContextPolicy, ConversationTurn, EstimatedTokens, FullContext, RequestContext,

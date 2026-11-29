@@ -13,6 +13,7 @@ mod prompt;
 mod prompt_command;
 mod references;
 pub(crate) mod registry;
+mod retry;
 mod run;
 mod runtime;
 mod sessions;

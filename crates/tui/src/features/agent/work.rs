@@ -141,6 +141,7 @@ fn start_run(context: &mut impl SubmissionContext, accepted: AcceptedSubmission)
             thinking_id,
             ..RunProgress::default()
         },
+        retry: context.runtime().retry_executor(),
     }))
 }
 
@@ -1872,7 +1873,7 @@ mod tests {
     }
 
     #[test]
-    fn cancellation_discards_queued_tool_calls() {
+    fn cancelled_run_never_contacts_provider_or_executes_tools() {
         let (mut model, requests, _directory) = queued_call_model(false);
         let effect = submit(&mut model).unwrap();
         interrupt(&mut model);
@@ -1883,7 +1884,7 @@ mod tests {
             RunStatus::Cancelled
         );
         assert!(model.agent.session().tool_events().is_empty());
-        assert_eq!(requests.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(requests.load(std::sync::atomic::Ordering::Relaxed), 0);
     }
 
     #[test]
