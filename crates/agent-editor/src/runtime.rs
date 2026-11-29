@@ -242,6 +242,9 @@ impl AgentRuntime {
     }
 
     pub fn apply_event(&mut self, run_id: RunId, event: AgentEvent) -> AgentApplyOutcome {
+        if !matches!(&event, AgentEvent::RetryScheduled(_)) {
+            self.session.clear_retry();
+        }
         match event {
             AgentEvent::TextDelta(delta) => {
                 self.session.append_delta(run_id, &delta);
@@ -253,6 +256,10 @@ impl AgentRuntime {
             }
             AgentEvent::Usage(usage) => {
                 self.session.record_usage(run_id, usage);
+                AgentApplyOutcome::None
+            }
+            AgentEvent::RetryScheduled(schedule) => {
+                self.session.schedule_retry(run_id, schedule);
                 AgentApplyOutcome::None
             }
             AgentEvent::Complete => {
@@ -614,6 +621,29 @@ mod tests {
         runtime.begin("active".to_string(), None, 20).unwrap();
         assert_eq!(runtime.new_session(), None);
         assert!(runtime.session().is_running());
+    }
+
+    #[test]
+    fn retry_schedule_is_run_scoped_and_cleared_by_the_next_event() {
+        let mut runtime = AgentRuntime::default();
+        let run = runtime.begin("question".to_string(), None, 1).unwrap().id;
+        let schedule = eggplant_agent::RetrySchedule {
+            attempt: 1,
+            max_retries: 3,
+            delay: std::time::Duration::from_secs(2),
+        };
+        runtime.apply_event(run, AgentEvent::RetryScheduled(schedule));
+        assert_eq!(runtime.session().retry_schedule(), Some(schedule));
+        let newer = eggplant_agent::RetrySchedule {
+            attempt: 2,
+            ..schedule
+        };
+        runtime.apply_event(run, AgentEvent::RetryScheduled(newer));
+        assert_eq!(runtime.session().retry_schedule(), Some(newer));
+
+        runtime.apply_event(run, AgentEvent::TextDelta("answer".to_string()));
+
+        assert_eq!(runtime.session().retry_schedule(), None);
     }
 
     #[test]

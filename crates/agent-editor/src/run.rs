@@ -120,9 +120,9 @@ impl ProviderRound {
                     },
                     None,
                 ),
-                AgentEvent::ToolResults(_) | AgentEvent::MainThreadToolRequested { .. } => {
-                    (self, None)
-                }
+                AgentEvent::ToolResults(_)
+                | AgentEvent::RetryScheduled(_)
+                | AgentEvent::MainThreadToolRequested { .. } => (self, None),
             },
         }
     }
@@ -367,6 +367,10 @@ impl AgentRun {
     ) -> (Result<(), AgentError>, ProviderRound) {
         // Only the sink is shared between sequential attempts; every attempt owns a fresh round.
         let emit: SharedEventSink<'_> = Arc::new(std::sync::Mutex::new(emit));
+        let retry_events = emit.clone();
+        let on_retry = move |schedule| {
+            forward_event(&retry_events, AgentEvent::RetryScheduled(schedule));
+        };
         let classifier = PreEventClassifier(StructuredErrorClassifier);
         let outcome = self
             .retry
@@ -374,6 +378,7 @@ impl AgentRun {
                 || self.stream_attempt(request.clone(), emit.clone()),
                 &classifier,
                 self.cancellation.clone(),
+                on_retry,
             )
             .await;
         match outcome {

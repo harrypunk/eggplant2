@@ -1597,6 +1597,88 @@ mod tests {
     }
 
     #[test]
+    fn provider_retry_after_write_does_not_repeat_the_mutation() {
+        #[derive(Debug)]
+        struct RetryAfterWriteProvider {
+            call: eggplant_agent::ToolCall,
+            requests: Arc<std::sync::atomic::AtomicUsize>,
+            seen: Arc<std::sync::Mutex<Vec<ProviderMessage>>>,
+        }
+
+        impl AgentProvider for RetryAfterWriteProvider {
+            fn stream<'a>(
+                &'a self,
+                request: AgentRequest,
+                mut on_event: Box<dyn FnMut(AgentEvent) + Send + 'a>,
+            ) -> std::pin::Pin<
+                Box<dyn Future<Output = Result<(), eggplant_agent::AgentError>> + Send + 'a>,
+            > {
+                Box::pin(async move {
+                    let attempt = self
+                        .requests
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    match attempt {
+                        0 => {
+                            on_event(AgentEvent::ToolCalls(vec![self.call.clone()]));
+                            on_event(AgentEvent::Complete);
+                            Ok(())
+                        }
+                        1 => {
+                            self.seen.lock().unwrap().extend(request.history.clone());
+                            Err(eggplant_agent::AgentError::http(503, "temporary failure"))
+                        }
+                        _ => {
+                            self.seen.lock().unwrap().extend(request.history.clone());
+                            on_event(AgentEvent::TextDelta("write resolved".to_string()));
+                            on_event(AgentEvent::Complete);
+                            Ok(())
+                        }
+                    }
+                })
+            }
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("main.rs");
+        std::fs::write(&path, "before").unwrap();
+        let mut model = initial_model(Some(directory.path().to_path_buf())).unwrap();
+        model
+            .agent
+            .runtime_mut()
+            .set_retry_executor(crate::agent::retry_executor(eggplant_agent::RetryPolicy {
+                base_delay: std::time::Duration::ZERO,
+                max_delay: std::time::Duration::ZERO,
+                ..eggplant_agent::RetryPolicy::default()
+            }));
+        let buffer = open_file(&mut model, &path);
+        let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        model.agent.set_provider(Arc::new(RetryAfterWriteProvider {
+            call: write_call(&model, buffer),
+            requests: requests.clone(),
+            seen: seen.clone(),
+        }));
+
+        let saves = begin_write(&mut model);
+
+        assert_eq!(saves, vec![buffer]);
+        assert_eq!(requests.load(std::sync::atomic::Ordering::Relaxed), 3);
+        assert_eq!(model.agent.session().tool_events().len(), 1);
+        assert_eq!(
+            model.editor.buffer_text_snapshot(buffer).unwrap().text,
+            "after"
+        );
+        assert_eq!(
+            model.agent.session().run().unwrap().status,
+            RunStatus::Complete
+        );
+        assert!(seen.lock().unwrap().iter().any(|message| {
+            message.role == eggplant_agent::ProviderMessageRole::Tool
+                && message.content.contains("Applied exact replacement")
+        }));
+    }
+
+    #[test]
     fn consecutive_create_and_write_rounds_execute_without_interaction() {
         let directory = tempfile::tempdir().unwrap();
         let main_path = directory.path().join("main.rs");

@@ -1,7 +1,7 @@
 use crate::{
     AgentRun, ChatMessage, ConversationContextPolicy, ConversationTurn, FullContext, MessagePart,
-    MessageRole, ProviderMessage, RunId, RunStatus, SessionId, TokenUsage, ToolCall, ToolEvent,
-    ToolResult,
+    MessageRole, ProviderMessage, RetrySchedule, RunId, RunStatus, SessionId, TokenUsage, ToolCall,
+    ToolEvent, ToolResult,
 };
 
 const MAX_MESSAGES: usize = 100;
@@ -31,6 +31,7 @@ pub struct AgentSession {
     usage: TokenUsage,
     latest_usage: Option<TokenUsage>,
     latest_usage_run: Option<RunId>,
+    retry: Option<RetrySchedule>,
 }
 
 impl AgentSession {
@@ -66,6 +67,7 @@ impl AgentSession {
             usage: TokenUsage::default(),
             latest_usage: None,
             latest_usage_run: None,
+            retry: None,
         };
         session.restore_failure();
         Ok(session)
@@ -95,6 +97,7 @@ impl AgentSession {
             return None;
         }
         self.next_id = self.next_id.wrapping_add(1);
+        self.retry = None;
         let id = RunId(self.next_id);
         self.push(ChatMessage {
             role: MessageRole::User,
@@ -184,6 +187,7 @@ impl AgentSession {
             return false;
         };
         run.status = status;
+        self.retry = None;
         true
     }
 
@@ -225,6 +229,27 @@ impl AgentSession {
 
     pub fn run(&self) -> Option<&AgentRun> {
         self.run.as_ref()
+    }
+
+    pub fn schedule_retry(&mut self, run_id: RunId, schedule: RetrySchedule) -> bool {
+        if self
+            .run
+            .as_ref()
+            .is_some_and(|run| run.id == run_id && run.status.is_running())
+        {
+            self.retry = Some(schedule);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn retry_schedule(&self) -> Option<RetrySchedule> {
+        self.retry
+    }
+
+    pub fn clear_retry(&mut self) {
+        self.retry = None;
     }
 
     /// Record one provider round. Cumulative totals and the latest context sample are distinct.

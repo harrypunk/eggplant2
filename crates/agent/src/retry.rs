@@ -112,15 +112,17 @@ impl RetryExecutor {
         Self { policy, waiter }
     }
 
-    pub async fn execute<T, E, F, Fut>(
+    pub async fn execute<T, E, F, Fut, O>(
         &self,
         mut operation: F,
         classifier: &dyn RetryErrorClassifier<E>,
         cancellation: CancellationToken,
+        mut on_retry: O,
     ) -> RetryOutcome<T, E>
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<T, E>>,
+        O: FnMut(RetrySchedule),
     {
         let mut retry_attempt = 0;
         loop {
@@ -139,6 +141,7 @@ impl RetryExecutor {
                 RetryDecision::Retry(schedule) => schedule,
             };
             retry_attempt = schedule.attempt;
+            on_retry(schedule);
 
             if self.waiter.wait(schedule.delay, cancellation.clone()).await
                 == RetryWaitOutcome::Cancelled
@@ -184,7 +187,10 @@ impl RetryPolicy {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::Cell, sync::Mutex};
+    use std::{
+        cell::{Cell, RefCell},
+        sync::Mutex,
+    };
 
     use super::*;
 
@@ -352,6 +358,7 @@ mod tests {
     async fn executor_retries_transient_failures_until_success() {
         let (executor, waiter) = executor(3, RetryWaitOutcome::Elapsed);
         let attempts = Cell::new(0);
+        let scheduled = RefCell::new(Vec::new());
 
         let outcome = executor
             .execute(
@@ -367,6 +374,7 @@ mod tests {
                 },
                 &StructuredErrorClassifier,
                 CancellationToken::default(),
+                |schedule| scheduled.borrow_mut().push(schedule),
             )
             .await;
 
@@ -375,6 +383,21 @@ mod tests {
         assert_eq!(
             *waiter.delays.lock().unwrap(),
             vec![Duration::ZERO, Duration::ZERO]
+        );
+        assert_eq!(
+            *scheduled.borrow(),
+            vec![
+                RetrySchedule {
+                    attempt: 1,
+                    max_retries: 3,
+                    delay: Duration::ZERO,
+                },
+                RetrySchedule {
+                    attempt: 2,
+                    max_retries: 3,
+                    delay: Duration::ZERO,
+                },
+            ]
         );
     }
 
@@ -391,6 +414,7 @@ mod tests {
                 },
                 &StructuredErrorClassifier,
                 CancellationToken::default(),
+                |_| {},
             )
             .await;
 
@@ -414,6 +438,7 @@ mod tests {
                 },
                 &StructuredErrorClassifier,
                 CancellationToken::default(),
+                |_| {},
             )
             .await;
 
@@ -437,6 +462,7 @@ mod tests {
                 },
                 &StructuredErrorClassifier,
                 CancellationToken::default(),
+                |_| {},
             )
             .await;
 
@@ -460,6 +486,7 @@ mod tests {
                 },
                 &StructuredErrorClassifier,
                 cancellation,
+                |_| {},
             )
             .await;
 

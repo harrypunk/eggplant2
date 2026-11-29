@@ -227,6 +227,11 @@ async fn retries_http_failure_before_any_provider_event() {
     assert_eq!(
         events,
         vec![
+            AgentEvent::RetryScheduled(eggplant_agent::RetrySchedule {
+                attempt: 1,
+                max_retries: 3,
+                delay: Duration::ZERO,
+            }),
             AgentEvent::TextDelta("recovered".to_string()),
             AgentEvent::Complete,
         ]
@@ -241,6 +246,11 @@ async fn retries_empty_stream_that_ends_before_completion() {
     assert_eq!(
         events,
         vec![
+            AgentEvent::RetryScheduled(eggplant_agent::RetrySchedule {
+                attempt: 1,
+                max_retries: 3,
+                delay: Duration::ZERO,
+            }),
             AgentEvent::TextDelta("recovered".to_string()),
             AgentEvent::Complete,
         ]

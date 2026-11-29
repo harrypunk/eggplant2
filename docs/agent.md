@@ -336,6 +336,8 @@ A prepared `MainThreadTool` receives only the high-level `AgentHost`, which hide
 
 Tool execution receives owned workspace/buffer context, not `Model`. Reads of open buffers include their `BufferId`, revision, and path so a model can construct a write request without hidden editor access. Follow-up requests serialize user, assistant, and tool-role history so the model can consume results without a second conversation or UI event loop. A `[DONE]` completion closes only the current provider round; the overall run completes after the final model response. Following Pi's `runLoop`, there is no arbitrary tool-round or tool-call count: work continues while new calls arrive and stops on natural completion, provider error/abort, an explicit end decision, or user cancellation. Cumulative tool output remains capped at 100 KiB, and invalid or duplicate call IDs are rejected before execution.
 
+Retry attempts remain bounded and cancellation-aware. `RetryScheduled` carries provider-neutral attempt/delay metadata into the shared session; both Agent surfaces show its status during backoff and clear it on the next lifecycle event. Retry remains restricted to pristine provider attempts, so partial output and completed mutations are never repeated. A post-write provider failure may retry with the recorded tool result without re-executing the write.
+
 There are no approval keys, approval modal, pending approval state, or approval-only diff; `Ctrl-F7` remains ordinary active-run cancellation. Validation, cancellation, execution, and save failures stay honest. Success means the edit or creation was applied, not that persistence succeeded, and no automatic rollback or unconditional save is claimed.
 
 ## Safety summary
