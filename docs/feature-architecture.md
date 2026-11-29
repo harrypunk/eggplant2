@@ -6,7 +6,7 @@ Detailed contracts live in:
 
 - [Command and effect routing](command-effects.md)
 - [UI contributions](ui-contributions.md)
-- [Milestone history](milestone-history.md)
+- [Roadmap and milestone status](../PLAN.md)
 - [VCS addon](vcs.md)
 - [Global `Model` coupling audit and incremental refactor](global-model-refactor.md)
 
@@ -46,7 +46,7 @@ One registration per feature is allowed and desirable. “Open for extension” 
 | Command registration, keymap/leader resolution, and conflict detection | Shell command platform |
 | Effect scheduling and completion delivery | Shell runtime |
 | Documents, buffers, revisions, editing, viewport, and save invariants | Editor core and editor feature adapter |
-| UI-neutral application capabilities shared with future frontends | `app` crate |
+| UI-neutral application capabilities shared with headless or alternate consumers | `app` crate |
 | Workspace root and shared filesystem acceptance rules | Shell/editor capabilities |
 | Git discovery/HEAD operations and Gitoxide/Helix VCS types | Optional `vcs` crate |
 | Feature-specific state, messages, updates, effects, components, and tests | Each feature |
@@ -166,7 +166,7 @@ The proven sequence is:
 5. Generalize UI contributions after concrete examples exist.
 6. Prove composition with a test-only feature and an author checklist.
 
-Completed implementation details are recorded in [Milestone history](milestone-history.md), not in this contract.
+Completed implementation details and milestone status are recorded in the [roadmap](../PLAN.md), not duplicated in this contract.
 
 ## 9. Testing strategy
 

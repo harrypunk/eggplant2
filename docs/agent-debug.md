@@ -145,7 +145,7 @@ The executable installs the application's structured retry executor. A bare `Age
 Inject an `AgentProvider` fake instead of constructing `OpenAiProvider`. The existing scenarios show complete examples of streamed text, tool calls, failures, cancellation, and consecutive edits:
 
 - [Basic scenario construction and real workspace creation](../crates/agent-editor/src/scenario/tests.rs)
-- [Failure, retry, cancellation, consecutive mutation, and safe-edit coverage](../crates/agent-editor/src/scenario/coverage.rs)
+- [Failure, retry, cancellation, consecutive mutation, and safe-edit coverage](../crates/agent-editor/src/scenario/tests/coverage.rs)
 - [Executable composition](../crates/eggplant/src/bin/agent-debug.rs)
 
 These tests use temporary directories and require no API key, network, tmux session, or database inspection.

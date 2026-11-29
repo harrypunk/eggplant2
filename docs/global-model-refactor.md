@@ -1,6 +1,6 @@
 # Global `Model` coupling audit and incremental refactor
 
-Status: planned structural refactor and explorer responsiveness work complete.
+Status: completed structural refactor and explorer responsiveness work.
 
 Baseline reviewed: `487edc3` on 2026-11-17. The audit covers the TUI application layer, especially `crates/tui/src`. The `editor` and `vcs` crates are included when evaluating dependency direction, but free functions that already accept narrow domain inputs are not treated as problems.
 
@@ -46,6 +46,8 @@ The planned refactor is complete. `Model` remains the intentional Elm compositio
 
 
 ## 1. Executive summary
+
+The findings and counts below are a historical audit of that baseline, not a claim about the current tree; the implementation checkpoint above records the completed dispositions.
 
 The concern is valid, but the precise problem is **unrestricted authority over global mutable state**, not the use of free functions by itself.
 

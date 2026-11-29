@@ -83,7 +83,7 @@ Read a bounded range from one text file or one open buffer snapshot.
 - Do not follow a symlink outside the workspace or read arbitrary sensitive files.
 - Return a truncation marker and next-range information when useful.
 
-The first implementation should prefer explicit line ranges over whole-file reads. Large-file support means bounded access, not loading unlimited content into the prompt.
+Reads use explicit line ranges over whole-file prompts. Large-file support means bounded access, not loading unlimited content into the prompt.
 
 ## `grep`
 
@@ -125,7 +125,7 @@ The edit tool is narrow: replace exactly one non-overlapping old-text match in a
 3. On the main update path, `ToolExecutor` uses `ToolExecutionContext` to capture fresh `ToolContext` and re-prepare the call through `ToolRegistry`. This repeats current buffer identity, canonical path, expected revision, and exact-old-text validation rather than executing stale worker preparation.
 4. The prepared `MainThreadTool` calls `AgentHost::replace_workspace_text` with an optional neutral buffer/revision binding. The `Model` composition delegates to `EditorSession`; `WorkspaceEditor` prefers an existing in-memory buffer, opens a closed file when necessary, and restores the previously active buffer. Save-in-flight state and revision are checked before one undoable transaction. Inactive edits use detached view state internally.
 5. The host returns neutral `AgentChange { buffer_id, path, revision }`. `ToolExecutor` records the result and converts it at the application boundary for the composition adapter's common after-edit effects, coordinating auto-save and language synchronization explicitly by editor `BufferId` rather than relying on active-document behavior.
-6. `ToolExecutor` captures fresh context and resumes the provider with the result, so subsequent reads cannot reuse pre-write text. Success means the transaction was accepted, not that persistence succeeded; save failures remain visible and never imply automatic rollback. Handoffs return explicit ignored/completed/failed outcomes: stale or duplicate calls execute nothing, provider/context/continuation failures fail the active run instead of leaving it pending, and a post-edit resume failure still returns the `EditorChange` for normal save coordination.
+6. `ToolExecutor` captures fresh context and offers the continuation to the shared post-tool gate, which resumes the provider after any required compaction. Subsequent reads cannot reuse pre-write text. Success means the transaction was accepted, not that persistence succeeded; save failures remain visible and never imply automatic rollback. Handoffs return explicit ignored/completed/failed outcomes: stale or duplicate calls execute nothing, provider/context/continuation failures fail the active run instead of leaving it pending, and a post-edit resume failure still returns the `EditorChange` for normal save coordination.
 
 If the revision or exact text changed, Eggplant returns a conflict error. The model may request a fresh read and try again; it cannot force the edit. A save already in flight for the target is also a retryable conflict, and switching the active buffer alone is not a conflict.
 
@@ -157,7 +157,7 @@ Validation and execution failures produce honest error results; cancellation rem
 
 ## Tool execution and agent loop
 
-`AgentTool::prepare` returns `PreparedTool::{Immediate, MainThread}` on success. Read/grep produce immediate bounded results in the worker. Write/create prepare main-thread operations and hand off from captured worker context to the main update path:
+`AgentTool::prepare` returns `PreparedTool::{Immediate, MainThread}` on success. Read/grep produce immediate bounded results in the worker. Edit/write/create prepare main-thread operations and hand off from captured worker context to the main update path:
 
 ```text
 model tool request (exclusive call is alone in its round)
@@ -168,7 +168,8 @@ model tool request (exclusive call is alone in its round)
   → MainThreadTool executes through AgentHost, or returns an error
   → record result + common EditorChange after-edit effects
   → explicit-ID save/language sync + fresh context capture
-  → tool result resumes the provider
+  → tool result enters the post-tool continuation gate
+  → resume after any required compaction
 ```
 
 The main-thread request and continuation are generic tool machinery, not a mutation-specific event or session state. `MainThreadTool` receives only high-level `AgentHost` capabilities; Helix views, documents, history, and construction remain behind the composition adapter. `ToolOutcome` carries a `ToolResult` plus an optional neutral `AgentChange { buffer_id, path, revision }`, allowing `execution.rs` to record execution and apply common after-edit behavior without per-tool arms. The adapter's save and language synchronization are effects: tool success never falsely claims that a save completed.
@@ -189,7 +190,7 @@ If the tool needs a genuinely new host capability, extend `host.rs`'s high-level
 
 ## Result bounds
 
-Set concrete defaults during implementation and test their boundaries. The contract requires limits for:
+Concrete defaults and their boundaries are tested. The contract requires limits for:
 
 - Bytes/characters per read.
 - Lines and context per result.

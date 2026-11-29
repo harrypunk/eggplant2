@@ -39,7 +39,7 @@ A theme is data plus mappings from semantic roles to Ratatui styles. It is not a
 | `MessageManager` | Apply a valid theme-selection message by replacing `Model.theme`; report selection errors without disturbing unrelated state. | Color definitions or component-specific appearance decisions. |
 | Pages | Compose layout and pass the active theme or its UI/syntax slices to components. | Theme-name lookup or file loading. |
 | Components | Map local presentation state such as selected, focused, or error to semantic style roles. | Raw palettes, theme names, configuration loading, or global `Model` access. |
-| Runtime/effect executor | Load and validate an external theme only if file-backed themes are added. | Rendering decisions. |
+| Runtime/effect executor | Load and validate file-backed themes through generation-checked effects. | Rendering decisions. |
 
 The editor crate continues to own syntax-highlight data. It must remain independent of Ratatui and Eggplant UI theme definitions.
 
@@ -90,10 +90,10 @@ Prefer this exact-scope path when upstream theme fidelity is the goal. Broad-kin
 
 ### Shipping and discovering resources
 
-Adding Helix as a dependency does **not** make its runtime theme directory automatically available to Eggplant. Except for Helix's embedded default themes, its loader searches explicit filesystem directories. Eggplant therefore needs an explicit asset policy:
+Adding Helix as a dependency does **not** make its runtime theme directory automatically available to Eggplant. Except for Helix's embedded default themes, its loader searches explicit filesystem directories. Eggplant's current asset policy is:
 
-1. Ship a curated set of unmodified upstream TOML files as Eggplant resources, so normal use does not require a Helix installation or network access.
-2. Optionally search user theme directories for additional Helix-compatible themes.
+1. Embed curated, unmodified upstream Helix TOML resources as Eggplant assets, so built-ins do not require a Helix installation or network access.
+2. Discover user and system Ghostty themes through the registered provider, with user files taking precedence and duplicate names suppressed.
 3. Do not reference Cargo's git checkout or assume a system Helix runtime path.
 
 Packaging can embed curated TOML resources or install them as application data. Embedded resources can be parsed at startup without filesystem effects; user-provided files use the load-effect path described below. Supporting inheritance for embedded themes requires resolving all referenced parent resources as one bundle.
@@ -243,9 +243,9 @@ Built-in selection writes `theme = "name"` through `Config::save_theme`. Ghostty
 
 `ThemePersistenceState` allows one in-flight write and keeps only the newest trailing selection, so rapid selections cannot let an older write win. Failed loads are never persisted. Existing configuration and the active theme remain intact when a write fails.
 
-### File-backed themes, if added later
+### File-backed themes
 
-Reading custom theme files must cross the existing effect boundary rather than occurring in `update` or `view`:
+Reading custom theme files crosses the existing effect boundary rather than occurring in `update` or `view`:
 
 ```text
 Message::SetTheme(name/path)
@@ -257,7 +257,7 @@ Message::SetTheme(name/path)
 
 Keep the previous theme active while loading or after failure. Use a request ID or generation so a slow earlier completion cannot replace a newer selection. Completion errors become ordinary status messages. Never render a partially loaded theme.
 
-This asynchronous path is unnecessary for compiled-in themes and should not be introduced before external themes are actually supported.
+This asynchronous path is unnecessary for compiled-in themes and is used for file-backed providers such as Ghostty.
 
 ## Built-in theme organization
 
@@ -274,7 +274,7 @@ theme/
 
 Each built-in resource supplies the same semantic contract. Name resolution selects a complete theme; it does not branch inside components. Per-theme Rust modules are unnecessary for curated Helix-compatible TOML resources.
 
-For the first implementation, prefer a small set of curated Helix-compatible TOML resources resolved at startup. Imported themes do not need per-theme Rust modules. User-selected external files, automatic terminal-capability detection, hot reload, and additional source-format importers are separate features. If terminal capability adaptation is added, resolve it at initialization/loading time rather than querying the terminal during rendering.
+Built-in resources are resolved at startup; additional built-ins use the same provider-neutral path rather than per-theme Rust modules. User-selected external files, automatic terminal-capability detection, hot reload, and additional source-format importers remain separate features. If terminal capability adaptation is added, resolve it at initialization/loading time rather than querying the terminal during rendering.
 
 ## Migration from the current styling
 
@@ -310,4 +310,4 @@ Theme tests should verify contracts and behavior rather than snapshot every colo
 5. **Effects for external work:** file-backed themes use the same runtime/completion pattern as other I/O.
 6. **Atomic changes:** replace a complete theme only after successful validation; never partially restyle the model.
 7. **No editor-core coupling:** Helix/`editor` provides highlight semantics, while TUI themes own Ratatui styles.
-8. **Small increments:** start with semantic styles and two built-ins; add registries, custom files, or reload only when required.
+8. **Small increments:** keep built-in additions independent of external-provider loading and registry policy.

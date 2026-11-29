@@ -49,7 +49,7 @@ pub fn commands() -> Vec<Command> {
 
 Add the function to the provider list in `CommandRegistry::builtin`. The registry iterates every provider, inserts the returned commands, and validates duplicate IDs once; feature modules do not need to mutate the registry or return `Result`. Use direct `CommandRegistry` registration only for custom composition and tests.
 
-The handler receives the model and command ID and returns an optional effect. Keep physical keys out of the handler: configured direct chords and built-in leader sequences resolve to the same command ID. A command that opens documents can use `Command::document` instead; normal invocation then injects the shared `DocumentFactory`, as with Explorer's `open_selected`, without a feature-specific message or manager arm.
+The handler receives `&mut Model` and returns an optional effect. Keep physical keys out of the handler: configured direct chords and built-in leader sequences resolve to the same command ID. A command that opens documents can use `Command::document` instead; normal invocation then injects the shared `DocumentFactory`, as with Explorer's `open_selected`, without a feature-specific message or manager arm.
 
 ### General modal actions
 
@@ -68,7 +68,6 @@ Backspace is deliberately excluded: it remains `TextInputEvent::DeleteBackward` 
 
 - Preserve existing IDs when renaming behavior.
 - Use feature-specific prefixes for new IDs.
-- Return an error status for an unexpected ID instead of silently ignoring it.
 - Let duplicate registrations and duplicate chords fail at startup.
 
 ### Shared text-input capability
@@ -158,7 +157,7 @@ Every feature must retain:
 - Shell-owned focus, modal precedence, layout, and cursor policy.
 - Use `ActiveEditor` for active-document navigation/viewport/editing. Do not add feature-specific policy or key handling to `EditorSession`.
 
-Future unattended edits must name an explicit buffer and expected revision; active-buffer UI commands are not an agent-safe mutation API. The proposed contract is documented in [Agent tools](agent-tools.md).
+Unattended edits must name an explicit buffer and expected revision; active-buffer UI commands are not an agent-safe mutation API. The implemented contract is documented in [Agent tools](agent-tools.md).
 
 ## 9. Required tests
 

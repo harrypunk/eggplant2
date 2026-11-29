@@ -184,7 +184,7 @@ Agent slash commands:
 - Enter executes a selected command or an exact typed command after trimming whitespace; incomplete and unknown commands remain unchanged.
 - Tab quick-fills the first match; Ctrl-N/Ctrl-P move selection with wrapping and quick-fill each command.
 - `/provider` opens provider login and restores the originating Agent input when closed.
-- `/model` opens the grouped model selector; `/logout` opens provider logout; `/thinking` opens the provider-specific thinking-option selector; `/sessions` restores a saved workspace session; `/restore <session-id>` restores an explicit session, including another workspace; `/new` starts a clean session after the current run is finalized.
+- `/model` opens the grouped model selector; `/logout` opens provider logout; `/thinking` opens the provider-specific thinking-option selector; `/sessions` restores a saved workspace session; `/restore <session-id>` restores an explicit session, including another workspace; `/compact` summarizes older finalized turns; `/new` starts a clean session after the current run is finalized.
 - In `/sessions`, Up/Down or Ctrl-N/Ctrl-P navigate, Enter restores, Escape closes, and Tab loads the next older keyset page when available. Selection follows `SessionId`, not a numeric row index.
 
 Provider login:
@@ -211,13 +211,13 @@ The focus controller itself remains geometry-only; keyboard maps decide which mo
 
 ### Agent automatic tool execution
 
-Agent `read`/`grep` and `write`/`create` calls have no per-call or session approval mode, `y`/`n` approval keys, tool-specific `Esc` binding, or approval modal. Read/grep produce immediate results. `write` and `create` are exclusive: each must be the only call in its provider round, then executes automatically through the generic main-thread executor and `AgentHost` after fresh context validation, with normal save invariants.
+Agent `read`/`grep` and `edit`/`write`/`create` calls have no per-call or session approval mode, `y`/`n` approval keys, tool-specific `Esc` binding, or approval modal. Read/grep produce immediate results. `edit`, `write`, and `create` are exclusive: each must be the only call in its provider round, then executes automatically through the generic main-thread executor and `AgentHost` after fresh context validation, with normal save invariants.
 
 | Action | Default binding |
 | --- | --- |
-| Interrupt the active run, including an automatic tool workflow | `Ctrl-F7` |
+| Interrupt the active run, including an automatic tool workflow, or cancel compaction | `Ctrl-F7` |
 
-`Ctrl-F7` is run interruption, not an approval rejection. Revision/exact-text conflicts return an error to the model without changing user text; save failures are reported separately.
+`Ctrl-F7` is run/compaction interruption, not an approval rejection. Revision/exact-text conflicts return an error to the model without changing user text; save failures are reported separately. While compaction is active, ordinary new submissions are rejected with their drafts preserved.
 
 ### Current-buffer grep
 

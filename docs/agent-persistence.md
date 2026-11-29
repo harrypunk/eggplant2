@@ -30,13 +30,13 @@ The TUI/composition root selects the implementation. Provider code, popup/panel 
 
 Within the SeaORM adapter, `store/mod.rs` is only the `SessionStore` implementation and connection owner. `store/write.rs` owns finalized-run validation and transactions, `store/read.rs` owns recent/transcript queries and related-row assembly, `store/search.rs` owns message/tool predicates and keyset search, and `store/records.rs` owns row/domain mappings, persistence encodings, pagination values, and SQLite bounds. Entities and migrations remain separate from these workflows. This keeps SQL operations explicit without giving one module all storage responsibilities.
 
-The port lives in `agent-storage`. Relational drivers belong in separate adapters; neither `eggplant-agent` nor editor code depends on them. The TUI depends only on `SessionStore`, never SeaORM entities, SQL, connection URLs, or backend query syntax.
+The port lives in `agent-storage`. Relational drivers belong in separate adapters; neither `eggplant-agent` nor editor code depends on them. The TUI and executable composition depend on backend-neutral ports such as `SessionStore`, `CompactionStore`, and credential/catalog stores, never SeaORM entities, SQL, connection URLs, or backend query syntax.
 
 The default application creates and migrates `~/.eggplant/ai/data.sqlite`; an absolute `session_db` overrides that location. There is no SQLite feature flag or in-memory production fallback. MySQL/PostgreSQL drivers and cloud URLs are not included.
 
 ## Storage port
 
-The port should expose operations needed by real consumers, not generic CRUD:
+The port exposes operations needed by real consumers, not generic CRUD:
 
 - Create a session and append a run with its explicit editor/provider context.
 - Append finalized user/assistant/tool messages in sequence order.
@@ -54,9 +54,9 @@ The TUI captures a `FinalizedRun` only after complete, failed, or cancelled sess
 
 Headless restoration uses `load_session` over the `SessionStore` interface to collect every transcript page, deduplicate related run/tool rows, and produce a provider-neutral `SessionSnapshot`. `load_session_with_compactions` composes that loader with the optional `CompactionStore`; production startup supplies both ports and restores the latest checkpoint without changing the original transcript loader. `AgentRuntime::restore_session` rejects replacement during active work and applies only finalized snapshots. Restoration preserves `SessionId`, original creation time, stored session title, finalized run status, ordered messages/tools, and the highest restored `RunId`; the next submission continues after that ID rather than overwriting run 1. Session titles are initialized from the first prompt and retained as runtime metadata rather than recomputed from the bounded message buffer, so later eviction cannot rename a session. Restored assistant text becomes answer-only display parts, with no synthesized thinking, token usage, approval state, or active continuation. Legacy `waiting_for_approval` storage rows restore as cancelled runs, never as an approval modal or resumable mutation. Message/tool memory bounds still apply after computing the next run identity. This is a reusable runtime/storage capability used by the interactive `/sessions` picker: recent rows are workspace-filtered, completion generations reject stale loads, and successful restoration closes the picker after dispatching the shared session-changed UI action. Tab reuses `RecentQuery.before` with the stored keyset cursor to append older pages; selection remains anchored to `SessionId`, rendering stays bounded, and initial/next-page completions are distinct typed outcomes. `/restore <session-id>` intentionally bypasses the workspace-filtered picker for explicit cross-workspace restoration. Direct requests advance a runtime session revision, so late completions cannot replace newer runs, `/new`, or restore requests. Startup also restores the most recently updated finalized session for the current workspace before provider selection; `/new` starts fresh, no provider request occurs during transcript loading, and resume-read failures leave an empty session with a bounded storage warning.
 
-## Proposed relational schema
+## Relational schema
 
-Exact types/migrations are an implementation decision, but normalize fields used for filtering and pagination:
+The implemented migrations normalize fields used for filtering and pagination:
 
 ### `agent_sessions`
 
@@ -129,7 +129,7 @@ Append message/run/session updates in one transaction where the backend requires
 
 One provider has at most one stored credential. Upserting another authentication method replaces the old method and clears its inapplicable fields. `ProviderCredentialStore` is separate from `SessionStore`: credentials are per-user authentication state, not workspace transcript records. Metadata listing selects only provider ID and method, while reading a credential returns the secrets needed by provider authentication. API-key records require a nonempty key and no OAuth fields; OAuth records require a nonempty access token and no API key.
 
-This prototype stores local database secrets as plaintext, similar to a private credential file; encryption or OS keychain integration is not implemented. Keep the database in the per-user data directory with appropriate filesystem permissions, and never include credential values in debug output, notifications, or logs. API-key saves use the same per-user `session_db` connection policy and run asynchronously. OpenAI-compatible login then fetches `/models`; activation persists `selected_model` before installing the provider, and startup restores it unless explicit configuration takes precedence. Other providers remain storage-only. Account/OAuth login, token refresh orchestration, and non-OpenAI provider/model selection are separate later slices.
+The current implementation stores local database secrets as plaintext, similar to a private credential file; encryption or OS keychain integration is not implemented. Keep the database in the per-user data directory with appropriate filesystem permissions, and never include credential values in debug output, notifications, or logs. API-key saves use the same per-user `session_db` connection policy and run asynchronously. OpenAI-compatible login then fetches `/models`; activation persists `selected_model` before installing the provider, and startup restores it unless explicit configuration takes precedence. Other providers remain storage-only. Account/OAuth login, token refresh orchestration, and non-OpenAI provider/model selection are separate later slices.
 
 ### `agent_model_catalogs`
 

@@ -1,6 +1,6 @@
 # Editor design with Helix and Elm
 
-Status: implemented first-edition design. Later extension and automation work is explicitly marked as future rather than changing these invariants.
+Status: implemented first-edition design with later LSP, Agent, and theme integrations preserving these invariants.
 
 ## 1. Goals and constraints
 
@@ -14,12 +14,12 @@ The first editing implementation should support:
 - A small Vim-inspired Normal/Insert command set.
 - Ratatui rendering without adopting Helix's terminal application.
 
-The design should optimize for correctness and incremental growth, not for future feature count. Split windows, LSP, and agent-driven edits are not part of this iteration.
+The design optimizes for correctness and incremental growth, not feature count. Split windows remain outside the current design; LSP and agent-driven edits build on the boundaries below rather than changing them.
 
 ### Design principles
 
 1. **Make empty states valid.** A workspace with no open document is normal, not an error.
-2. **Use stable identities.** Async completions and future AI operations must not depend on vector positions.
+2. **Use stable identities.** Async completions and AI operations must not depend on vector positions.
 3. **Separate document state from view state.** Text/undo history and visible-area state have different lifetimes.
 4. **Keep one source of truth.** Do not mirror document text, dirty state, cursor, or scroll offsets into widgets.
 5. **Keep side effects outside state transitions.** Filesystem work should cross an explicit effect/message boundary.
@@ -132,7 +132,7 @@ When starting Eggplant with a folder, or opening one in a fresh session:
 
 1. Set the workspace root.
 2. Load or refresh explorer entries.
-3. Focus the explorer if that is the intended startup workflow.
+3. Focus Welcome when no buffer is open, while keeping explorer/global commands available.
 4. Initialize the editor with no active view and no buffers.
 
 Opening a directory must not create a document, automatically open the first file, or create a hidden scratch buffer. These are separate actions:
@@ -199,7 +199,7 @@ Directional focus commands use `FocusManager` over the narrow `FocusHost` interf
 
 Built-in common commands use a configurable leader chord (`Space` by default) and bottom-right key-hints popup. Leader submenu definitions remain separate from the configurable direct-key map, while their actions feed back into the normal message/update path rather than separate command implementations.
 
-All mutations go through the editor command API so undo, dirty tracking, viewport updates, and future AI-generated transactions share the same path.
+All mutations go through the editor command API so undo, dirty tracking, viewport updates, and AI-generated transactions share the same path.
 
 ### Word motion semantics
 
@@ -251,7 +251,7 @@ Pending delete/change prefixes use the shared transient pending-input display. E
 
 Selection yanking returns to Normal mode, while current-line yanking preserves line-ending semantics and uses the shared transient pending input. One automatic unnamed register stores yanks and accepted delete/change operations, so users never select a register or run a clipboard command.
 
-`RegisterState` owns the unnamed register and a cloned Helix `ClipboardProvider`. Clipboard writes run in a blocking feature effect, because Helix's providers may wait on external processes. An unavailable provider leaves the internal register intact and reports a concise non-blocking status. `Effect::combine` lets delete commands run register/clipboard work alongside auto-save; change commands retain save-on-Insert-exit. Yanks never change text, revision, or dirty state and do not trigger auto-save. Paste commands, named registers, and register UIs remain separate work.
+`RegisterState` owns the unnamed register and a cloned Helix `ClipboardProvider`. Clipboard writes run in a blocking feature effect, because Helix's providers may wait on external processes. An unavailable provider leaves the internal register intact and reports a concise non-blocking status. `Effect::combine` lets delete commands run register/clipboard work alongside auto-save; change commands retain save-on-Insert-exit. Yanks never change text, revision, or dirty state and do not trigger auto-save. Paste commands use the same register/revision policy. Named registers and register UIs remain separate work.
 
 ### Update and rendering responsibilities
 
@@ -259,7 +259,7 @@ Movement, editing, activation, and resize handling update viewport state. Render
 
 Use a shared pure layout calculation when cursor-following needs the editor area before rendering: update derives the area from terminal size and layout state, while Ratatui rendering uses the same calculation. Avoid mutating `View.area` or scroll offsets as a hidden side effect of `Widget::render`.
 
-Effects may execute synchronously when sufficient; saves use owned asynchronous tasks. File-picker scans, fuzzy filtering, and read-only document/view previews use revisioned blocking requests on Tokio's blocking pool. Current-buffer grep searches an owned `BufferTextSnapshot` containing a `BufferId`, Helix document version, and text; query and document revisions reject stale completions before results or cursor movement are applied. Match-centered previews use `active_preview_at_line`, which projects the active document with its current Helix syntax highlights rather than reparsing or reading the file during rendering. Document opening uses the same boundary: workers prepare `Rope`, language configuration, and optional `Syntax`, while the main update constructs Helix's non-`Send` `Document` and applies buffer/explorer changes. The completion-message boundary keeps I/O and parsing out of state transition logic and keeps terminal input responsive. See [Filesystem work and the file picker](filesystem.md) for the data flow and future mutation rules.
+Effects may execute synchronously when sufficient; saves use owned asynchronous tasks. File-picker scans, fuzzy filtering, and read-only document/view previews use revisioned blocking requests on Tokio's blocking pool. Current-buffer grep searches an owned `BufferTextSnapshot` containing a `BufferId`, Helix document version, and text; query and document revisions reject stale completions before results or cursor movement are applied. Match-centered previews use `active_preview_at_line`, which projects the active document with its current Helix syntax highlights rather than reparsing or reading the file during rendering. Document opening uses the same boundary: workers prepare `Rope`, language configuration, and optional `Syntax`, while the main update constructs Helix's non-`Send` `Document` and applies buffer/explorer changes. The completion-message boundary keeps I/O and parsing out of state transition logic and keeps terminal input responsive. See [Filesystem work and the file picker](filesystem.md) for the data flow and workspace mutation rules.
 
 ## 6. Auto-save policy
 
@@ -320,7 +320,7 @@ Helix already provides document opening, transaction application, history/undo/r
 
 **Costs:** constructors require Helix configuration and syntax-loader values; saving uses futures/Tokio; and the types contain broader language/tooling concerns.
 
-The spike must also verify ID ownership. In the current Helix source, `Editor::new_document` assigns `DocumentId`, while `Document` construction alone does not provide a general external ID-allocation API. Similarly, Helix's `Tree` normally assigns view IDs. Eggplant uses `BufferId` at its adapter boundary. When the shared active view retargets to another buffer, `EditorSession` resets Helix jump history to the target document's current selection so default/duplicate standalone `DocumentId` values cannot map stale positions through another document's changeset. Per-document cursor and viewport state remain intact. Consecutive agent-created files have regression coverage and live multi-file smoke verification.
+Option B was selected after the spike verified ID ownership. In the pinned Helix source, `Editor::new_document` assigns `DocumentId`, while `Document` construction alone does not provide a general external ID-allocation API. Similarly, Helix's `Tree` normally assigns view IDs. Eggplant uses `BufferId` at its adapter boundary. When the shared active view retargets to another buffer, `EditorSession` resets Helix jump history to the target document's current selection so default/duplicate standalone `DocumentId` values cannot map stale positions through another document's changeset. Per-document cursor and viewport state remain intact. Consecutive agent-created files have regression coverage and live multi-file smoke verification.
 
 ### Decision criteria
 
@@ -364,7 +364,7 @@ Relevant APIs include:
 - Helix viewport math considers wrapping, formatting, and annotations. Avoid mixing it with an unrelated line-based scroll implementation.
 - Perform cursor-following during update/layout handling, not as hidden rendering mutation.
 
-For a core-only first version without soft wrap, a small Eggplant viewport containing dimensions and line/column offsets is reasonable. If visual-line wrapping becomes a requirement, reusing Helix's calculations may be safer than expanding a partial custom implementation.
+The current implementation supports soft wrap through shared `TextLayout`/`TextView` projection while retaining single-line coordinates for editor overlays.
 
 ## 9. Buffer lifecycle rules
 
@@ -401,9 +401,9 @@ For a core-only first version without soft wrap, a small Eggplant viewport conta
 - Movement, editing, activation, and resize keep the active cursor visible.
 - Input with no active document neither panics nor creates an accidental buffer.
 
-## 12. First-edition API review and future automation
+## 12. Automation API review
 
-Reviewed for future command-driven automation without implementing an agent or a new plugin API.
+The original review identified safe command-driven automation seams. Agent editing now uses those seams through explicit provider-neutral tool and host contracts.
 
 ### Existing safe seams
 
@@ -413,13 +413,13 @@ Reviewed for future command-driven automation without implementing an agent or a
 - Save requests and completions use stable buffer IDs and revision-aware persistence, so newer edits are not marked clean by stale completions.
 - Read-only snapshots expose rendering data without allowing components or future tools to mutate documents accidentally.
 
-### Rules for later automated edits
+### Rules for automated edits
 
 1. Do not synthesize keyboard input, mutate widgets, access Helix documents directly, or write files outside the existing effects path.
 2. Current insert/move/undo commands target the **active UI buffer**. They are appropriate for user commands, not sufficient as a safe unattended-agent API.
-3. A future agent mutation must name an explicit `BufferId` and expected document revision, apply a transaction through the editor boundary, and reject stale revisions without overwriting newer user edits.
-4. Batch/review semantics should be designed when an actual agent workflow needs them. No speculative revisioned arbitrary-transaction API is added in the first edition.
+3. An agent mutation must name an explicit `BufferId` and expected document revision when targeting an open buffer, apply a transaction through the editor boundary, and reject stale revisions without overwriting newer user edits. Closed workspace files use the corresponding path-based exact-replacement contract.
+4. Exclusive tool calls execute alone in a provider round. Batch/review extensions require a concrete workflow and must not bypass those validation rules.
 5. Automated edits must use the same undo history, dirty tracking, automatic save, and error-reporting invariants as interactive edits.
-6. Milestone 6 should expose stable command IDs and capability-based effects before any external extension host is considered.
+6. Stable command IDs and capability-based effects are implemented; any external extension host remains a separate decision.
 
 The ownership, contribution, and migration contract for that work is defined in [Second-edition feature architecture](feature-architecture.md). Agent-specific session/tool boundaries are documented in [AI agent architecture](agent.md) and [Agent tools](agent-tools.md).

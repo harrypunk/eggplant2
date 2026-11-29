@@ -26,7 +26,7 @@ Adopt these ideas:
 - An agent loop independent of terminal rendering and key handling.
 - Tools described by narrow request/result contracts and executed outside the model abstraction.
 - Session state that can drive interactive, print, or other frontends without encoding terminal policy.
-- Pi core's lack of built-in tool approval prompts: Eggplant's supported `read`/`grep`/`write`/`create` calls execute without per-call or session approval while retaining Eggplant's validation and editor invariants.
+- Pi core's lack of built-in tool approval prompts: Eggplant's supported `read`/`grep`/`edit`/`write`/`create` calls execute without per-call or session approval while retaining Eggplant's validation and editor invariants.
 - Useful defaults without requiring sub-agents, plan mode, an extension host, or a general plugin platform in the first slice.
 
 Do not copy:
@@ -112,7 +112,7 @@ Set `features.agent.context_window` to the active model's token capacity to disp
 | Open inline Agent dialog | `Ctrl-I` |
 | Dismiss dialog while preserving the run | `Esc` |
 | Submit prompt | `Enter` |
-| Interrupt active run | `Ctrl-F7` |
+| Interrupt active run or compaction | `Ctrl-F7` |
 | Toggle shared Agent tool panel | `Space a t` |
 | Select provider model | `Space a m` |
 | Select saved session | `Space a s` |
@@ -196,7 +196,7 @@ The shared form and workflow apply to every table row:
 
 #### Agent slash commands
 
-A leading `/` in the inline dialog or panel Insert input opens a live-filtered command menu above the prompt. The menu derives candidates from the shared prompt state and catalog: `/provider`, `/model`, `/thinking`, `/sessions`, `/restore`, `/new`, and `/logout`. `prompt_command/catalog.rs` owns `PromptCommandDefinition` values pairing pure metadata with argument policy and lazy effects. Adding a command requires one registration and its feature handler, not an enum variant, name/description match, execution match, submission parser, or another `SubmissionContext` method. Prompt state and views consume only cloned metadata; submission resolves generic `PromptCommandInvocation` values with optional arguments and execution invokes the selected `CommandId` handler. Custom catalogs use the same filter/resolve/submission/execute path.
+A leading `/` in the inline dialog or panel Insert input opens a live-filtered command menu above the prompt. The menu derives candidates from the shared prompt state and catalog: `/provider`, `/model`, `/thinking`, `/sessions`, `/restore`, `/compact`, `/new`, and `/logout`. `prompt_command/catalog.rs` owns `PromptCommandDefinition` values pairing pure metadata with argument policy and lazy effects. Adding a command requires one registration and its feature handler, not an enum variant, name/description match, execution match, submission parser, or another `SubmissionContext` method. Prompt state and views consume only cloned metadata; submission resolves generic `PromptCommandInvocation` values with optional arguments and execution invokes the selected `CommandId` handler. Custom catalogs use the same filter/resolve/submission/execute path.
 
 - Command state remains shared, but view composition projects candidates only to the prompt-active `AgentSurface`. When both presentations are visible, the modal dialog takes precedence; otherwise only the focused panel in Insert mode can show the menu. The inactive presentation retains the shared text without rendering a second menu.
 - Opening or changing the filter selects nothing; Enter preserves incomplete or unknown slash text without executing it.
@@ -220,7 +220,7 @@ A provider-neutral session owns ordered conversation entries:
 - User message, including explicitly captured editor context.
 - Assistant text and optional provider metadata.
 - Tool call, execution start, and tool result, correlated by call ID and reduced through explicit requested/running/completed state; the shared transcript reads that state rather than inferring execution from rendering.
-- Run status: idle, waiting for provider, streaming, cancelling, complete, failed, or cancelled. Main-thread tool handoff does not add a waiting-for-approval status.
+- Run status: waiting for provider, streaming, complete, failed, or cancelled. Main-thread tool handoff does not add a waiting-for-approval status.
 
 Every run has a `RunId`. Streaming events also have a monotonically increasing sequence. Completion/event application requires the current session and matching run identity; late deltas from an old run cannot append to a new conversation.
 
@@ -250,8 +250,7 @@ The inline prompt may capture an owned, visible context snapshot:
 
 - Workspace root.
 - Active `BufferId`, canonical path, and expected document revision.
-- Cursor or selected range and the selected text.
-- Optional diagnostics summary requested by the user.
+- One-based cursor line.
 
 Do not copy the whole workspace or every open buffer into each prompt. Tools retrieve additional content on demand. Show the user what context will be sent, and provide a way to submit without active-buffer content.
 
@@ -259,7 +258,7 @@ Context is a point-in-time snapshot, not authority to edit. A later main-thread 
 
 ## Runtime boundaries
 
-`commands.rs` owns the typed `AgentCommand` catalog, registration, and dispatch; `adapter.rs` is the small `Model`-aware composition adapter. `state.rs` is the interactive compatibility façade and owns the concrete editor `ToolRegistry`. `agent-editor/src/runtime.rs` owns session/provider/run/cancellation/storage state without prompt, navigation, Ratatui, Tokio, or modal dependencies; TUI `runtime.rs` only re-exports it. `ui_state.rs` reduces typed UI actions over shared prompt/context plus dialog/panel presentation data. `presentation/dialog.rs` and `presentation/panel.rs` own their respective lifecycle/mode/navigation data and reducers; input workflows dispatch actions rather than calling open/close/follow-bottom methods or receiving mutable navigation fields. Runtime `begin` returns a typed `RunStarted` outcome with no UI side effects. Interactive submission dispatches that outcome only to the active transcript reducer, which clears the shared prompt and restores that surface's bottom state; inactive presentations are untouched. A future headless composition can use the runtime without becoming an `AgentSurface` or acquiring scroll/cursor methods. `dialog.rs` owns inline open/close; `panel.rs` owns focus, Normal/Insert, and help.
+`commands.rs` owns the typed `AgentCommand` catalog, registration, and dispatch; `adapter.rs` is the small `Model`-aware composition adapter. `state.rs` is the interactive compatibility façade and owns the concrete editor `ToolRegistry`. `agent-editor/src/runtime.rs` owns session/provider/run/cancellation/storage state without prompt, navigation, Ratatui, Tokio, or modal dependencies; TUI `runtime.rs` only re-exports it. `ui_state.rs` reduces typed UI actions over shared prompt/context plus dialog/panel presentation data. `presentation/dialog.rs` and `presentation/panel.rs` own their respective lifecycle/mode/navigation data and reducers; input workflows dispatch actions rather than calling open/close/follow-bottom methods or receiving mutable navigation fields. Runtime `begin` returns a typed `RunStarted` outcome with no UI side effects. Interactive submission dispatches that outcome only to the active transcript reducer, which clears the shared prompt and restores that surface's bottom state; inactive presentations are untouched. The headless `AgentScenario` uses the same runtime without becoming an `AgentSurface` or acquiring scroll/cursor methods. `dialog.rs` owns inline open/close; `panel.rs` owns focus, Normal/Insert, and help.
 
 `context.rs` captures editor/workspace inputs. `crates/agent-editor` owns UI-neutral provider rounds, retry safety, tool-context snapshots, all five bounded tools, prepared main-thread operations, and the consumer-sized `AgentToolRuntime`/`ImmediateTool` ports; it has no Ratatui, Crossterm, Tokio, or TUI message dependency. `scenario.rs` is the minimal headless development/test consumer. `AgentScenario` injects `AgentProvider`, drives `AgentRun`, routes main-thread requests through `ToolExecutor`, reuses the borrowing `EditorHost`, performs ordinary editor saves, and returns bounded owned `ScenarioReport` diagnostics. It does not expose Helix or terminal types. `app::workspace::create_target` supplies the same no-overwrite creation to both TUI and headless hosts. For real-provider debugging, see [Headless Agent debugging](agent-debug.md) for `agent-debug` quick-start instructions, output/exit semantics, cancellation, and `AgentScenario` examples.
 
@@ -271,8 +270,8 @@ The intended ownership is:
 | --- | --- |
 | `eggplant-agent` | Standalone provider-neutral session, run/event identity, tool request/result values, and runtime ports; no editor/terminal/filesystem dependency. |
 | Agent runtime adapter | Provider streaming, bounded agent loop, cancellation, tool-call orchestration. |
-| `agent-storage` | `SessionStore` port, finalized records, and provider credential persistence; see [Agent persistence](agent-persistence.md). |
-| `agent-storage-seaorm` | Opt-in SeaORM SQLite adapter, versioned migrations, transactions, keyset pagination, and search; no cloud drivers. |
+| `agent-storage` | `SessionStore`, `CompactionStore`, finalized records, and provider credential/catalog persistence; see [Agent persistence](agent-persistence.md). |
+| `agent-storage-seaorm` | Bundled SeaORM SQLite adapter, versioned migrations, transactions, keyset pagination, and search; no cloud drivers. |
 | `features/agent` | Session/update state, commands, typed effects/completions, popup/panel coordination. |
 | Agent components | Concrete popup and panel rendering from resolved props; no I/O or provider types. |
 | Existing capabilities | Filesystem/search/document/buffer/save/diff behavior and their safety checks. |
@@ -290,7 +289,7 @@ Provider SDK types must not appear in `Model`, components, filesystem tools, or 
 
 ### Streaming through the existing effect model
 
-A run emits many ordered typed events rather than one final completion. `ProviderAgentRun::execute` forwards each provider event through the existing message sender immediately; there is no provider-specific global `Message` variant, second terminal/event loop, or callback that mutates a view. `AgentRuntime::apply_event` is the presentation-independent reducer for text deltas, usage, tools, generic main-thread tool requests, and completion/failure. The TUI completion adapter routes `MainThreadToolRequested` through main-update `ToolExecutor` and handles finalized persistence; it does not open an approval modal.
+A run emits many ordered typed events rather than one final completion. `ProviderAgentRun::execute` forwards each provider event through the existing message sender immediately; there is no provider-specific global `Message` variant, second terminal/event loop, or callback that mutates a view. `AgentRuntime::apply_event` is the presentation-independent reducer for text deltas, usage, tools, generic main-thread tool requests, immediate-tool `ContinuationReady`, and completion/failure. The TUI completion adapter routes `MainThreadToolRequested` through main-update `ToolExecutor` and handles finalized persistence; it does not open an approval modal.
 
 `AgentSession::append_delta` appends to the matching active run and rejects stale or post-completion text. Bottom-following transcript state reveals incoming snapshots, while manual scroll/cursor inspection is not forcibly reset by each delta. Markdown is parsed from the complete immutable text snapshot on render, matching Pi's correctness model rather than maintaining an incremental token tree.
 
@@ -344,11 +343,11 @@ Malformed identities, duplicate call IDs, and oversized arguments fail before ex
 
 `AgentTool::prepare` yields `PreparedTool::{Immediate, MainThread}` (or an error result). Read/grep produce immediate results. Exact replacement and file creation are `Exclusive` and prepare `MainThreadTool` values after validating the worker's captured context. The worker then emits generic `AgentEvent::MainThreadToolRequested` with the `ToolCall` plus an owned `AgentContinuation` and exits without completing the run; neither the event nor the continuation is mutation-specific.
 
-On the main update path, `execution.rs`'s `ToolExecutor` uses `ToolExecutionContext` to verify the pending call, take its continuation, capture fresh `ToolContext`, and re-prepare the call through the same registry. It executes the resulting main-thread operation, records the tool result, applies common after-edit effects, captures fresh context for the follow-up, and resumes the provider. Re-preparation is intentional: current path/revision/exact-match/no-overwrite state is checked again rather than trusting a prepared worker snapshot. Existing-file writes also retain save-in-flight checks and one undoable transaction.
+On the main update path, `execution.rs`'s `ToolExecutor` uses `ToolExecutionContext` to verify the pending call, take its continuation, capture fresh `ToolContext`, and re-prepare the call through the same registry. It executes the resulting main-thread operation, records the tool result, applies common after-edit effects, captures fresh context for the follow-up, and offers the continuation to the post-tool compaction gate before resuming the provider. Re-preparation is intentional: current path/revision/exact-match/no-overwrite state is checked again rather than trusting a prepared worker snapshot. Existing-file writes also retain save-in-flight checks and one undoable transaction.
 
 A prepared `MainThreadTool` receives only the high-level `AgentHost`, which hides Helix views, documents, and history. The `Model` composition in `adapter.rs` implements that host: captured-buffer replacement delegates to `EditorSession`; path-based replacement uses `WorkspaceEditor` to prefer current open buffers, open closed files, and restore the previous active buffer; creation owns `CreateTarget`/`filesystem::create`, `DocumentFactory::open`, and `EditorSession::create_file_document` details. `EditorSession` uses detached view state internally for inactive exact replacements, so agent tools do not manage views or activate another buffer. A successful edit returns `EditorChange { buffer_id, path, revision }`; `ToolExecutor` uses that outcome to invoke the adapter's common explicit-ID auto-save/language-synchronization effects.
 
-`OpenAiConfig` accepts an injected `Vec<ToolDescriptor>` directly or through `with_tools`. Composition passes the runtime registry's descriptors to both statically configured providers and `OpenAiFactory`. The OpenAI adapter renders only those injected IDs, descriptions, and JSON Schema parameters—its default is an empty list, with no hardcoded `read`/`grep`/`write`/`create` declarations. It still merges incremental `tool_calls` deltas by index; declaration rendering does not execute tools.
+`OpenAiConfig` accepts an injected `Vec<ToolDescriptor>` directly or through `with_tools`. Composition passes the runtime registry's descriptors to both statically configured providers and `OpenAiFactory`. The OpenAI adapter renders only those injected IDs, descriptions, and JSON Schema parameters—its default is an empty list, with no hardcoded `read`/`grep`/`edit`/`write`/`create` declarations. It still merges incremental `tool_calls` deltas by index; declaration rendering does not execute tools.
 
 Tool execution receives owned workspace/buffer context, not `Model`. Reads of open buffers include their `BufferId`, revision, and path so a model can construct a write request without hidden editor access. Follow-up requests serialize user, assistant, and tool-role history so the model can consume results without a second conversation or UI event loop. A `[DONE]` completion closes only the current provider round; the overall run completes after the final model response. Following Pi's `runLoop`, there is no arbitrary tool-round or tool-call count: work continues while new calls arrive and stops on natural completion, provider error/abort, an explicit end decision, or user cancellation. Cumulative tool output remains capped at 100 KiB, and invalid or duplicate call IDs are rejected before execution.
 
@@ -359,8 +358,8 @@ There are no approval keys, approval modal, pending approval state, or approval-
 ## Safety summary
 
 - Read and grep are bounded and workspace-scoped by default.
-- Read/grep/write/create execute automatically without per-call or session approval prompts, following Pi core's lack of built-in prompts.
-- `Exclusive` tools execute alone in a provider round; currently both `write` and `create` are exclusive.
+- Read/grep/edit/write/create execute automatically without per-call or session approval prompts, following Pi core's lack of built-in prompts.
+- `Exclusive` tools execute alone in a provider round; currently `edit`, `write`, and `create` are exclusive.
 - Writes retain explicit `BufferId`, canonical-path, expected-revision, exact-match, and save validation; creation retains no-overwrite validation. Fresh main-update preparation repeats these checks before execution.
 - Active-buffer UI commands are not unattended editing APIs.
 - No arbitrary shell/process execution in the initial agent.
@@ -382,12 +381,10 @@ See [Agent tools](agent-tools.md) for registry, path, result, revision, host-bou
 
 ## Decisions deferred to concrete spikes
 
-- The first real provider and its minimal streaming/configuration interface.
 - Future tuning of the implemented byte/line limits and termination policy, informed by provider behavior and terminal responsiveness.
-- Final keybindings after conflict and context tests.
-- Latest-workspace startup continuation, older-session pagination, crash/in-flight recovery, and Pi-style branching/session trees.
-- Token accounting, visible context-budget policy, compaction, and headless production-path scenario coverage are complete; later provider cache policy remains independent.
-- Multi-file patch and session-review UX after one automatic revision-safe write works.
+- Crash/in-flight recovery beyond starting a clean session, and Pi-style branching/session trees.
+- Provider cache policy.
+- Multi-file patch and session-review UX.
 
 Do not resolve these questions by introducing a general framework. Record the chosen behavior when a real consumer requires it.
 

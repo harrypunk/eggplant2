@@ -23,26 +23,26 @@ No component reads a directory or file during rendering. No worker mutates `Mode
 Space Space (or Space f f)
    │
    ▼
-CommandAction::OpenFilePicker → Message::OpenFilePicker
+semantic open-file command
    │
    ▼
 update: open picker state
-   │ returns Effect::FilePicker(Scan { root, depth, revision })
+   │ returns Effect::feature(FilePickerRequest::Scan { root, depth, revision })
    ▼
-spawn_blocking: Git-aware top-level scan (recursive on first search)
-   │ sends FileScanFinished { revision, result }
+FeatureEffect: Git-aware top-level scan (recursive on first search)
+   │ sends FilePickerCompletion::Scan { revision, result }
    ▼
 update: retain Arc<Vec<FileEntry>>
-   │ returns Filter { files, latest query, revision }
+   │ returns Effect::feature(FilePickerRequest::Filter { files, latest query, revision })
    ▼
-spawn_blocking: Nucleo fuzzy matching and ranking
-   │ sends FileFilterFinished { revision, results }
+FeatureEffect: Nucleo fuzzy matching and ranking
+   │ sends FilePickerCompletion::Filter { revision, results }
    ▼
 update: select first result
-   │ returns Preview { selected path, preview revision }
+   │ returns Effect::feature(FilePickerRequest::Preview { selected path, preview revision })
    ▼
-spawn_blocking: independent Document + View snapshot
-   │ sends FilePreviewFinished { revision, preview }
+FeatureEffect: independent Document + View snapshot
+   │ sends FilePickerCompletion::Preview { revision, preview }
    ▼
 update → render
 ```
@@ -103,7 +103,7 @@ The first implementation uses established crates and explicit effects instead of
 - Successful preview snapshots are cached by path. Cache hits render synchronously, and uncached loads retain the previous successful preview instead of flashing a loading message.
 - Only selection changes trigger preview reads.
 
-Revision checks guarantee stale results are harmless, but they do not stop obsolete CPU or I/O work. If profiling on large repositories shows excessive queued work, introduce a dedicated picker worker that coalesces queued queries and supports cancellation. Do not add a complex scheduler before that need is measured. A future watcher or explicit refresh can keep the file-entry and preview caches current. A future recent-files command such as `Space f r` can reuse the same entries with recency metadata and ordering instead of introducing another scanner.
+Revision checks guarantee stale results are harmless, but they do not stop obsolete CPU or I/O work. If profiling on large repositories shows excessive queued work, introduce a dedicated picker worker that coalesces queued queries and supports cancellation. Do not add a complex scheduler before that need is measured. The existing watcher keeps file-entry and preview caches current. A future recent-files command such as `Space f r` can reuse the same entries with recency metadata and ordering instead of introducing another scanner.
 
 ## Explorer add
 
@@ -125,9 +125,9 @@ Explorer `m` and `c` share a destination prompt prefilled with the selected work
 
 Move uses `rename` and applies the modified/saving source-buffer rejection and clean close-after-success policy. Copy uses file copying or recursive directory copying, preserves the source, and leaves all source buffers open, including modified buffers. Both reveal the destination. Errors notify and retain the edited destination.
 
-## Future filesystem mutations
+## Additional filesystem mutations
 
-Future filesystem mutations should extend the same message/effect/completion path. They should not be implemented as direct calls from explorer or picker components.
+Create, delete, move, and copy already use this message/effect/completion path. Additional mutations should extend it rather than calling filesystem code directly from explorer or picker components.
 
 ```text
 Command/menu selection
@@ -152,11 +152,11 @@ Recommended rules for future mutations:
 
 1. **Use explicit operation types.** A closed enum such as `Rename`, `Move`, or `Delete` is sufficient. Avoid a generic stringly typed command bus.
 2. **Keep operations workspace-aware.** Validate source and destination against the fixed workspace root and define overwrite, symlink, and cross-device behavior before implementation.
-3. **Coordinate open buffers.** Use stable `BufferId`s for application identity. Save dirty affected buffers before mutation when required, and never silently discard edits.
+3. **Coordinate open buffers.** Use stable `BufferId`s for application identity. Reject modified or saving affected buffers unless a workflow explicitly defines a safe save barrier; never silently discard edits.
 4. **Change model paths only after success.** Rename/move completion must reconcile affected open documents through a narrow `EditorSession` API and preserve canonical-path deduplication. TUI code must not manipulate Helix `Document` paths directly.
 5. **Delete conservatively.** Define confirmation and open-buffer behavior explicitly. A failed delete leaves the model and visible selection unchanged.
 6. **Refresh projections after success.** Reload the explorer and invalidate/rescan picker results as needed; do not assume every internal projection has already changed.
-7. **Report actionable errors.** Completion errors keep safe state and use the shared status model.
+7. **Report actionable errors.** Completion errors keep safe state and use the shared notification path.
 8. **Ignore stale completions.** Operation IDs or revisions prevent an old worker result from mutating a newer workspace/document state.
 
 Helix involvement stops at the editor adapter: document construction, supported path/document updates, text, history, and saving. Workspace authorization, user confirmation, picker behavior, and operation orchestration remain Eggplant responsibilities.

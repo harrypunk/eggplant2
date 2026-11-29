@@ -186,7 +186,7 @@ The current `theme::ghostty` adapter supports a static, UI-only subset of Ghostt
 
 The adapter maps these values to UI roles and uses the shared resolver for missing roles and exact syntax fallback. It does not invoke Ghostty, read configuration files during update, or infer syntax highlighting.
 
-Future source loading should preserve this pure adapter boundary.
+Source loading preserves this pure adapter boundary through owned, generation-checked effects.
 
 ### Neovim and LazyVim
 

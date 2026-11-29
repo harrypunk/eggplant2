@@ -21,7 +21,6 @@ Start with the [project overview](../README.md), then use the focused document f
 - [Command and effect routing](command-effects.md) — semantic commands and worker completion boundaries.
 - [UI contributions](ui-contributions.md) — panels, overlays, status slots, and cursor policy.
 - [Feature authoring](feature-authoring.md) — registration and testing checklist.
-- [Milestone history](milestone-history.md) — completed architecture and editing slices.
 
 ## Agent
 
