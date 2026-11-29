@@ -1653,6 +1653,43 @@ fn create_then_inactive_exact_replacement_isolates_view_history() {
     assert_eq!(session.buffer_text_snapshot(main).unwrap().text, "before");
 }
 
+#[test]
+fn exact_replacement_initializes_only_an_empty_document() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("empty.txt");
+    std::fs::write(&path, "").unwrap();
+    let mut session = EditorSession::new();
+    let buffer = open_file(&mut session, &path);
+    let revision = session.buffer_version(buffer).unwrap();
+
+    let change = session
+        .replace_exact_text(ExactTextReplacement {
+            buffer_id: buffer,
+            path: &path,
+            expected_revision: revision,
+            old_text: "",
+            new_text: "initialized\n",
+        })
+        .unwrap();
+
+    assert_eq!(
+        session.buffer_text_snapshot(buffer).unwrap().text,
+        "initialized\n"
+    );
+    let conflict = session.replace_exact_text(ExactTextReplacement {
+        buffer_id: buffer,
+        path: &path,
+        expected_revision: change.revision,
+        old_text: "",
+        new_text: "must not replace\n",
+    });
+    assert_eq!(conflict, Err(ExactTextError::ExactTextConflict(buffer)));
+    assert_eq!(
+        session.buffer_text_snapshot(buffer).unwrap().text,
+        "initialized\n"
+    );
+}
+
 #[tokio::test]
 async fn missing_file_is_created_by_the_first_save() {
     let directory = tempfile::tempdir().unwrap();

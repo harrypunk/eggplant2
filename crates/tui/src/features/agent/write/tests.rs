@@ -57,6 +57,14 @@ fn preparation_is_immutable_and_requires_a_unique_match() {
         "before"
     );
 
+    assert!(
+        tool.prepare(
+            &call(buffer_id, 2, "", "after"),
+            &context(&directory, buffer.clone()),
+        )
+        .is_err()
+    );
+
     let mut duplicate = buffer;
     duplicate.text = "before before".to_string();
     assert!(
@@ -140,6 +148,33 @@ fn path_target_prefers_unsaved_open_buffer_text_over_disk() {
         "user after"
     );
     assert_eq!(std::fs::read_to_string(path).unwrap(), "before");
+}
+
+#[test]
+fn empty_open_file_is_initialized_in_place() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("main.rs");
+    std::fs::write(&path, "").unwrap();
+    let mut model = crate::startup::initial_model(Some(directory.path().to_path_buf())).unwrap();
+    let buffer = open_file(&mut model, &path);
+    let revision = model.editor.buffer_version(buffer).unwrap();
+    let context = crate::agent::context::tool_context(&model).unwrap();
+    let prepared = ExactReplacement::new()
+        .prepare(&call(buffer, revision, "", "fn main() {}\n"), &context)
+        .unwrap();
+    let PreparedTool::MainThread(operation) = prepared else {
+        panic!("expected main-thread write");
+    };
+
+    let outcome = operation.execute(&mut model);
+
+    assert_eq!(outcome.result.status, ToolResultStatus::Success);
+    assert_eq!(outcome.change.unwrap().path, path);
+    assert_eq!(
+        model.editor.buffer_text_snapshot(buffer).unwrap().text,
+        "fn main() {}\n"
+    );
+    assert_eq!(model.editor.file_buffer_ids().len(), 1);
 }
 
 #[test]

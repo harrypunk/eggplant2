@@ -108,7 +108,7 @@ Do not invoke an external `grep`/shell command or create a second regex/ignore i
 
 ## `write`
 
-The write tool is narrow: replace exactly one non-overlapping old-text match in an existing workspace text file. Open-buffer reads return `BufferId` and revision metadata, which the model supplies together for strict revision validation. A closed-file read has no buffer metadata, so the model omits both fields and writes by path. Old text must be non-empty and different from the replacement. Whole-file creation, delete, rename, and arbitrary patch formats are separate tools/slices.
+The write tool is narrow: replace exactly one non-overlapping old-text match in an existing workspace text file. Open-buffer reads return `BufferId` and revision metadata, which the model supplies together for strict revision validation. A closed-file read has no buffer metadata, so the model omits both fields and writes by path. Old text must differ from the replacement. An empty `old_text` is valid only when the current target is empty, providing safe in-place initialization without using `create` or choosing another filename; nonempty files still require exactly one nonempty match. Whole-file creation, delete, rename, and arbitrary patch formats are separate tools/slices.
 
 ### Inputs
 

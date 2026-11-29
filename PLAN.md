@@ -643,7 +643,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 14: Reliable agent tool-call lifecycle
 
-**Status: M14.1–M14.3 are complete; M14.4 is next.** Tool handoffs, recovery, action-oriented instructions, and neutral tool-package contracts are implemented. The standalone-document jump-history panic is fixed and covered by deterministic and live consecutive-create/write workflows. Live Kimi K3 smoke run 40 created and read back an exact-content file, and run 42 completed eight tool calls without a panic.
+**Status: M14.1–M14.3 are complete; M14.4 is next.** Tool handoffs, recovery, action-oriented instructions, and neutral tool-package contracts are implemented. The standalone-document jump-history panic is fixed and covered by deterministic and live consecutive-create/write workflows. Empty existing files now support revision-checked in-place initialization; live run 46 performed only a successful empty-anchor write.
 
 **Goal:** every accepted provider round and tool handoff has an explicit, observable terminal or continuation outcome, including cancellation and infrastructure failure. Build on M13's application boundary and follow Pi's ordered lifecycle without copying its extension/session-tree machinery.
 

@@ -15,6 +15,7 @@ use thiserror::Error;
 use crate::{
     active_editor::{ActiveEditor, SelectionBehavior},
     open::OpenedDocument,
+    replacement,
     save::{SaveCompletion, SaveError, SaveRequest},
     snapshot::{
         BufferInfo, BufferTextSnapshot, CursorPosition, DirtyState, EditorSnapshot,
@@ -158,7 +159,7 @@ pub enum ExactTextError {
     },
     #[error("buffer {0} has a save in progress")]
     SaveInProgress(BufferId),
-    #[error("old text must be non-empty and differ from new text")]
+    #[error("replacement must change text")]
     InvalidReplacement,
     #[error("buffer {0} no longer contains exactly one requested old-text match")]
     ExactTextConflict(BufferId),
@@ -634,24 +635,18 @@ impl EditorSession {
         &mut self,
         replacement: ExactTextReplacement<'_>,
     ) -> Result<EditorChange, ExactTextError> {
-        if replacement.old_text.is_empty() || replacement.old_text == replacement.new_text {
-            return Err(ExactTextError::InvalidReplacement);
-        }
         if self.saving_buffers.contains(&replacement.buffer_id) {
             return Err(ExactTextError::SaveInProgress(replacement.buffer_id));
         }
         let active_buffer = self.active_buffer();
-        let gutters = self.gutters.clone();
-        let view_area = self.view_area;
         let document = &mut self
             .buffers
             .get_mut(&replacement.buffer_id)
             .ok_or(ExactTextError::UnknownBuffer(replacement.buffer_id))?
             .document;
-        let document_id = document.id();
         let mut detached_view = (active_buffer != Some(replacement.buffer_id)).then(|| {
-            let mut view = View::new(document_id, gutters);
-            view.area = view_area;
+            let mut view = View::new(document.id(), self.gutters.clone());
+            view.area = self.view_area;
             view
         });
         let view = match detached_view.as_mut() {
@@ -664,50 +659,14 @@ impl EditorSession {
                     .view
             }
         };
-        if document.path() != Some(replacement.path) {
-            return Err(ExactTextError::PathMismatch(replacement.buffer_id));
-        }
-        let actual = document.version();
-        if actual != replacement.expected_revision {
-            return Err(ExactTextError::RevisionConflict {
-                buffer_id: replacement.buffer_id,
-                expected: replacement.expected_revision,
-                actual,
-            });
-        }
-        let text = document.text().to_string();
-        let matches = text
-            .match_indices(replacement.old_text)
-            .take(2)
-            .collect::<Vec<_>>();
-        let (start_byte, end_byte) = match matches.as_slice() {
-            [(start, _)] => (*start, *start + replacement.old_text.len()),
-            _ => return Err(ExactTextError::ExactTextConflict(replacement.buffer_id)),
-        };
-        let (start, end) = (
-            document.text().byte_to_char(start_byte),
-            document.text().byte_to_char(end_byte),
-        );
-        let transaction = helix_core::Transaction::change(
-            document.text(),
-            [(start, end, Some(replacement.new_text.into()))].into_iter(),
-        );
-        document.ensure_view_init(view.id);
-        document
-            .apply(&transaction, view.id)
-            .then_some(())
-            .ok_or(ExactTextError::ExactTextConflict(replacement.buffer_id))?;
-        document.append_changes_to_history(view);
-        let revision = document.version();
 
-        if active_buffer == Some(replacement.buffer_id) {
-            view.ensure_cursor_in_view(document, self.scrolloff);
-        }
-        Ok(EditorChange {
-            buffer_id: replacement.buffer_id,
-            path: replacement.path.to_path_buf(),
-            revision,
-        })
+        replacement::apply(
+            document,
+            view,
+            replacement,
+            active_buffer == Some(replacement.buffer_id),
+            self.scrolloff,
+        )
     }
 
     /// Initialize a newly opened file-backed document with full text and edit history.

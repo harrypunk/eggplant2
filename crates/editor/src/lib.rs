@@ -4,6 +4,7 @@ mod active_editor;
 mod document;
 mod open;
 mod preview;
+mod replacement;
 mod save;
 mod session;
 mod snapshot;

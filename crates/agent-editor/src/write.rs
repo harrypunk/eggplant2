@@ -20,7 +20,7 @@ impl ExactReplacement {
         Self {
             descriptor: ToolDescriptor::new(
                 "write",
-                "Apply one exact-text replacement to a workspace text file. Read it first. If read returns buffer metadata, supply both buffer_id and expected_revision; for a closed file, omit both. This must be the only tool call in its round.",
+                "Apply one exact-text replacement to a workspace text file. Read it first. To initialize an empty existing file, use old_text=\"\" and do not create another file. If read returns buffer metadata, supply both buffer_id and expected_revision; for a closed file, omit both. This must be the only tool call in its round.",
                 serde_json::json!({
                     "type": "object",
                     "additionalProperties": false,
@@ -28,7 +28,7 @@ impl ExactReplacement {
                         "buffer_id": {"type": "integer", "minimum": 1},
                         "path": {"type": "string", "description": "Workspace-relative file path"},
                         "expected_revision": {"type": "integer"},
-                        "old_text": {"type": "string", "minLength": 1},
+                        "old_text": {"type": "string"},
                         "new_text": {"type": "string"}
                     },
                     "required": ["path", "old_text", "new_text"]
@@ -48,50 +48,69 @@ impl ExactReplacement {
         let target = arguments.target(call)?;
         let path = tools::resolve(&context.root, &arguments.path)
             .map_err(|message| tools::error(call, message))?;
-        let buffer = context.buffers.iter().find(|buffer| buffer.path == path);
-        if let WriteTarget::OpenBuffer {
-            buffer_id,
-            expected_revision,
-        } = target
-        {
-            buffer
-                .filter(|buffer| {
-                    buffer.buffer_id == buffer_id && buffer.revision == expected_revision
-                })
-                .ok_or_else(|| {
-                    tools::error(
-                        call,
-                        "write buffer ID, path, and revision must match the captured open buffer"
-                            .to_string(),
-                    )
-                })?;
-        }
-        let source =
-            tools::source_text(&path, context).map_err(|message| tools::error(call, message))?;
-        Self::unique_match(source.text(), &arguments.old_text)
-            .then_some(())
-            .ok_or_else(|| {
-                tools::error(
-                    call,
-                    "write requires exactly one old-text match in the current file".to_string(),
-                )
-            })?;
+        Self::validate_binding(call, context, &path, target)?;
+        Self::validate_source(call, context, &path, &arguments.old_text)?;
         Ok((path, target))
     }
 
+    fn validate_binding(
+        call: &ToolCall,
+        context: &ToolContext,
+        path: &std::path::Path,
+        target: WriteTarget,
+    ) -> Result<(), ToolResult> {
+        let WriteTarget::OpenBuffer {
+            buffer_id,
+            expected_revision,
+        } = target
+        else {
+            return Ok(());
+        };
+        let valid = context.buffers.iter().any(|buffer| {
+            buffer.path == path
+                && buffer.buffer_id == buffer_id
+                && buffer.revision == expected_revision
+        });
+        valid.then_some(()).ok_or_else(|| {
+            tools::error(
+                call,
+                "write buffer ID, path, and revision must match the captured open buffer"
+                    .to_string(),
+            )
+        })
+    }
+
+    fn validate_source(
+        call: &ToolCall,
+        context: &ToolContext,
+        path: &std::path::Path,
+        old_text: &str,
+    ) -> Result<(), ToolResult> {
+        let source =
+            tools::source_text(path, context).map_err(|message| tools::error(call, message))?;
+        if Self::valid_old_text(source.text(), old_text) {
+            return Ok(());
+        }
+        Err(tools::error(
+            call,
+            "write requires exactly one old-text match; empty old_text is allowed only for an empty file".to_string(),
+        ))
+    }
+
     fn validate_replacement(call: &ToolCall, arguments: &WriteArguments) -> Result<(), ToolResult> {
-        (!arguments.old_text.is_empty() && arguments.old_text != arguments.new_text)
+        (arguments.old_text != arguments.new_text)
             .then_some(())
             .ok_or_else(|| {
-                tools::error(
-                    call,
-                    "write old_text must be non-empty and differ from new_text".to_string(),
-                )
+                tools::error(call, "write old_text must differ from new_text".to_string())
             })
     }
 
-    fn unique_match(text: &str, old_text: &str) -> bool {
-        text.match_indices(old_text).take(2).count() == 1
+    fn valid_old_text(text: &str, old_text: &str) -> bool {
+        if old_text.is_empty() {
+            text.is_empty()
+        } else {
+            text.match_indices(old_text).take(2).count() == 1
+        }
     }
 }
 
@@ -143,21 +162,24 @@ struct PreparedExactReplacement {
 }
 
 impl PreparedExactReplacement {
-    fn execute_result(self, host: &mut dyn AgentHost) -> Result<ToolOutcome, ToolResult> {
+    fn request(&self) -> WorkspaceTextReplacement {
         let request = WorkspaceTextReplacement::new(
             self.path.clone(),
             self.old_text.clone(),
             self.new_text.clone(),
         );
-        let request = match self.target {
+        match self.target {
             WriteTarget::OpenBuffer {
                 buffer_id,
                 expected_revision,
             } => request.with_buffer(buffer_id, expected_revision),
             WriteTarget::WorkspaceFile => request,
-        };
+        }
+    }
+
+    fn execute_result(self, host: &mut dyn AgentHost) -> Result<ToolOutcome, ToolResult> {
         let change = host
-            .replace_workspace_text(request)
+            .replace_workspace_text(self.request())
             .map_err(|error| tools::error(&self.call, error.to_string()))?;
         let result = ToolResult {
             call_id: self.call.id,
