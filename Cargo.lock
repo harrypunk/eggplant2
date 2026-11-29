@@ -67,6 +67,7 @@ dependencies = [
  "editor",
  "eggplant-agent",
  "eggplant-agent-storage",
+ "futures-util",
  "serde",
  "serde_json",
  "tempfile",
