@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10–M15 and M17 are complete; M16 context-compaction policy is active
+Current baseline: M10–M17 are complete; context compaction, safe editor tooling, and the headless production-path harness are proven.
 
 ## Purpose
 
@@ -71,7 +71,7 @@ The complete context/action/binding table lives in [Key input, sequences, and hi
 - Explicit keymap unbinding and advanced rule editing are not implemented; custom entries otherwise merge with defaults.
 - Agent tools remain limited to bounded `read`/`grep` and revision-safe `edit`/`write`/`create`; shell, multi-file patches, LSP workspace edits, and Git mutations are deferred.
 - Retry lifecycle, visible scheduling, and failed-turn recovery after partial output are implemented in M14.
-- Context compaction is planned in M16; current context policies report omission/capacity without summarizing history.
+- Context compaction retains summary + recent whole turns; raw transcript/tool history remains available for diagnostics and restart restoration.
 
 ## Roadmap
 
@@ -706,36 +706,36 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 16: Context compaction
 
-**Status: active.** Pure planning, provider-neutral summarization, and revision-checked runtime application are implemented; durable backend records and UI triggers remain.
+**Status: complete.** Threshold/manual triggers, provider-neutral summarization, revision-checked application, isolated durable records, restart restoration, and both pre-prompt/post-tool UI continuations are implemented.
 
 **Goal:** keep long coding sessions within the active model's capacity while preserving raw history, recent work, tool-call integrity, cancellation, and honest failure behavior.
 
 #### M16.1 — Trigger and cut-point policy
 
-**Status: pure planning complete; runtime integration pending.**
+**Status: complete.** Pure planning and runtime/UI integration are implemented.
 
-- [ ] Reuse measured provider usage and the injected estimator/capacity interfaces; trigger only when `context_tokens > context_window - reserve_tokens` or through an explicit `/compact` request. Never infer a missing model capacity.
-- [ ] Check before a new user prompt and before a post-tool continuation, but never interrupt an accepted main-thread handoff or execute a tool merely to compact.
+- [x] Reuse measured provider usage and the injected estimator/capacity interfaces; trigger only when `context_tokens > context_window - reserve_tokens` or through an explicit `/compact` request. Never infer a missing model capacity.
+- [x] Check before a new user prompt and before a post-tool continuation, but never interrupt an accepted main-thread handoff or execute a tool merely to compact. While compaction is running, keep editing responsive and reject new Agent submissions with a preserved draft; no provider run starts until compaction finishes.
 - [x] Retain recent whole turns under an explicit budget. Cut at user/assistant boundaries and never separate a tool call from its result; initial scope may decline oversized split turns rather than implementing Pi's dual-summary path.
 - [x] Keep trigger, cut selection, token estimation, and retained-context projection deterministic and headlessly testable.
 
 #### M16.2 — Provider-neutral summarization
 
-**Status: capability complete; session integration pending.**
+**Status: complete.** The summarization capability and session integration are implemented.
 
 - [x] Add a narrow summarization capability using the existing provider boundary, with tools disabled, bounded serialized input/output, cancellation, and the existing structured retry policy.
 - [x] Summarize only finalized history selected by the cut policy. Preserve current user intent, confirmed file changes, failures, and relevant tool evidence without inventing effects.
 - [x] Support iterative summaries by supplying the previous summary when compacting again.
-- [ ] On summarization failure/cancellation, retain the original projection and do not retry the user prompt or replay mutations automatically. Report failure honestly in both Agent surfaces.
+- [x] On summarization failure/cancellation, retain the original projection and do not retry the user prompt or replay mutations automatically. Report failure honestly in both Agent surfaces. `Ctrl-F7` cancels an in-progress compaction without starting a provider run.
 
 #### M16.3 — Durable summary and restore
 
 **Boundary:** use a separate consumer-sized `CompactionStore` and owned `CompactionRecord`; do not widen `SessionStore` or change existing session/message constructors. The SeaORM implementation owns its own migration/entity/module. Runtime persistence is optional and injected, while compaction-aware loading composes with—rather than changes—the existing session loader.
 
-- [ ] Add a backend-neutral compaction record containing the summary, trigger metadata, token measurements, and stable identity of the first retained message/run. Keep original messages/tool records unchanged.
-- [ ] Restore and project summary + retained history in the same order after restart; reject stale compaction completions through session revision/identity checks.
-- [ ] Show compacting/compacted/failed state and resulting context measurement without changing the raw transcript or falsely claiming deleted history.
-- [ ] Test threshold/no-capacity behavior, safe cut points, repeated compaction, cancellation/failure, stale completion, restart restoration, and post-tool continuation without duplicate output or mutation replay.
+- [x] Add a backend-neutral compaction record containing the summary, trigger metadata, token measurements, and stable identity of the first retained message/run. Keep original messages/tool records unchanged.
+- [x] Restore and project summary + retained history in the same order after restart; reject stale compaction completions through session revision/identity checks.
+- [x] Show compacting/compacted/failed state and resulting context measurement without changing the raw transcript or falsely claiming deleted history.
+- [x] Test threshold/no-capacity behavior, safe cut points, repeated compaction, cancellation/failure, stale completion, restart restoration, and post-tool continuation without duplicate output or mutation replay.
 
 **M16 exit criteria:** an over-threshold session can be compacted and continued after restart with summary + recent whole-turn/tool context; raw history remains intact; failed/cancelled summarization changes no provider history; active tools and editor state remain safe. Branching, branch summaries, split-turn dual summaries, extension hooks, and provider cache management remain out of scope.
 

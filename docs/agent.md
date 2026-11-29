@@ -1,6 +1,6 @@
 # AI agent architecture
 
-Status: M12.1–M12.8 are implemented. Multi-turn chat, OpenAI streaming, bounded tools, automatic writes, durable linear sessions, session restoration, and Pi-style provider-context estimation with visible omission/capacity reporting are complete. Compaction remains deferred until real workloads justify it.
+Status: M12.1–M12.8 and M16–M17 are implemented. Multi-turn chat, OpenAI streaming, bounded tools, automatic writes, durable linear sessions, session restoration, Pi-style provider-context estimation, threshold/manual compaction, and headless production-path scenarios are complete.
 
 The agent is a primary Eggplant workflow, not a detached chat window or an excuse to bypass editor safety. It should make a small coding task feel like a natural extension of navigation, search, diagnostics, and editing.
 
@@ -224,7 +224,15 @@ A provider-neutral session owns ordered conversation entries:
 
 Every run has a `RunId`. Streaming events also have a monotonically increasing sequence. Completion/event application requires the current session and matching run identity; late deltas from an old run cannot append to a new conversation.
 
-Consecutive submissions in one running `AgentSession` retain the same `SessionId` and advance `RunId`. A new run's initial provider request contains flattened prior user/answer turns through `AgentRequest::with_prior_history`, with the current prompt kept separate and serialized after them. Completed tool calls/results are replayed before their corresponding answer as provider evidence; thinking and incomplete calls remain excluded, and tool content participates in context estimation. `AgentSession::provider_history` groups messages by `RunId`, omits turns without answer text, and retains partial answers. Tool follow-ups within the current run carry their complete user/assistant/tool history. Headless finalized-session restoration is available through the storage/runtime snapshot boundary; `/sessions` exposes it interactively. Startup automatic restoration, request token budgets, and compaction remain separate resume/context-management slices.
+Consecutive submissions in one running `AgentSession` retain the same `SessionId` and advance `RunId`. A new run's initial provider request contains flattened prior user/answer turns through `AgentRequest::with_prior_history`, with the current prompt kept separate and serialized after them. Completed tool calls/results are replayed before their corresponding answer as provider evidence; thinking and incomplete calls remain excluded, and tool content participates in context estimation. `AgentSession::provider_history` groups messages by `RunId`, omits turns without answer text, and retains partial answers. Tool follow-ups within the current run carry their complete user/assistant/tool history. Headless finalized-session restoration is available through the storage/runtime snapshot boundary; `/sessions` exposes it interactively. Startup restores the latest summary checkpoint together with raw retained history.
+
+### Context compaction
+
+`/compact` explicitly summarizes older finalized turns, and capacity-aware threshold checks run before new prompts and post-tool continuations. Missing provider capacity disables only the automatic trigger; it never causes a model-name guess. Planning reserves 16,384 tokens and retains up to 20,000 estimated tokens of recent whole turns, including tool evidence. An oversized newest turn is left intact rather than split.
+
+Summarization uses the existing provider/retry boundary with tools disabled and bounded input/output. The terminal remains responsive, new submissions receive a busy rejection with their draft preserved, and `Ctrl-F7` cancels compaction. Successful automatic compaction resumes the captured prompt or suspended tool continuation only after checkpoint persistence succeeds. Failed pre-prompt work does not submit; failed post-tool work terminates the run without replaying mutations. During an active run, only earlier finalized turns are summarized; the current user/assistant/tool suffix remains intact through `RunProgress::rebase_history`.
+
+Raw messages and tool events are never deleted. Provider history becomes a labeled previous-work summary plus retained whole turns, and repeated compaction supplies the previous summary for revision. `AgentActivity::Compacting` is projected to both Agent surfaces, while the footer records the resulting context projection.
 
 ### Provider context projections
 
@@ -232,7 +240,7 @@ Consecutive submissions in one running `AgentSession` retain the same `SessionId
 
 Only one foreground run per session is required initially. A second submission while active is rejected or queued explicitly; it must not silently race the current run.
 
-Use SQLite persistence for finalized messages rather than every live delta. Pi's parent/leaf session tree, compaction, recovery, and branching machinery are not initial requirements. For relational persistence and the SeaORM boundary, see [Agent persistence](agent-persistence.md).
+Use SQLite persistence for finalized messages rather than every live delta. Pi's parent/leaf session tree and branching machinery are not initial requirements; compaction uses independent linear-session checkpoints. For relational persistence and the SeaORM boundary, see [Agent persistence](agent-persistence.md).
 
 ## Editor context
 
@@ -255,7 +263,7 @@ Context is a point-in-time snapshot, not authority to edit. A later main-thread 
 
 `context.rs` captures editor/workspace inputs. `crates/agent-editor` owns UI-neutral provider rounds, retry safety, tool-context snapshots, all five bounded tools, prepared main-thread operations, and the consumer-sized `AgentToolRuntime`/`ImmediateTool` ports; it has no Ratatui, Crossterm, Tokio, or TUI message dependency. `scenario.rs` is the minimal headless development/test consumer. `AgentScenario` injects `AgentProvider`, drives `AgentRun`, routes main-thread requests through `ToolExecutor`, reuses the borrowing `EditorHost`, performs ordinary editor saves, and returns bounded owned `ScenarioReport` diagnostics. It does not expose Helix or terminal types. `app::workspace::create_target` supplies the same no-overwrite creation to both TUI and headless hosts. For real-provider debugging, `cargo run -p eggplant --bin agent-debug -- WORKSPACE PROMPT` uses `EGGPLANT_AGENT_API_KEY`, optional `EGGPLANT_AGENT_BASE_URL`/`EGGPLANT_AGENT_MODEL`, and sanitized bounded output; no tmux, SQLite inspection, or provider-login UI is required.
 
-`agent-editor/src/registry.rs` owns the standard `ToolRegistry`, validation, descriptors, and dispatch. `agent-editor/src/host.rs` defines the high-level `AgentHost` used by prepared main-thread tools; TUI `adapter.rs` implements it for `Model` without exposing Helix views/documents. TUI `run.rs` only adapts `AgentRun` to terminal `FeatureEffect` scheduling. `agent-editor/src/execution.rs` owns main-update `ToolExecutor` coordination through the consumer-sized `ToolExecutionContext` interface and returns explicit `ToolExecutionResult::{Ignored, Completed, Failed}` outcomes; failures terminate the active run rather than stalling, and a failure after mutation retains its `EditorChange`. TUI `completion.rs` only translates the optional change and resumed `AgentRun` into terminal effects. `agent-editor/src/storage.rs` builds finalized records from runtime state plus an optional workspace root and loads paginated transcripts without UI state. TUI `storage.rs` only maps persistence into effects, completions, and notifications. `work.rs` retains submission and interruption policy through consumer-sized `SubmissionContext` and `InterruptionContext` interfaces rather than receiving the global `Model`; only `adapter.rs` supplies concrete surface, workspace, modal, notification, host, after-edit, and persistence coordination. Unit tests use local fake contexts, while integration tests retain real-adapter coverage.
+`agent-editor/src/registry.rs` owns the standard `ToolRegistry`, validation, descriptors, and dispatch. `agent-editor/src/host.rs` defines the high-level `AgentHost` used by prepared main-thread tools; TUI `adapter.rs` implements it for `Model` without exposing Helix views/documents. TUI `run.rs` only adapts `AgentRun` to terminal `FeatureEffect` scheduling. `agent-editor/src/execution.rs` owns main-update `ToolExecutor` coordination through the consumer-sized `ToolExecutionContext` interface and returns explicit `ToolExecutionResult::{Ignored, Completed, Failed}` outcomes; failures terminate the active run rather than stalling, and a failure after mutation retains its `EditorChange`. TUI `completion.rs` only translates optional changes and continuation requests into terminal effects; `compaction.rs` owns the shared post-tool threshold gate and explicit manual/prompt/run continuation states. `agent-editor/src/storage.rs` builds finalized records from runtime state plus an optional workspace root and loads paginated transcripts without UI state. TUI `storage.rs` only maps persistence into effects, completions, and notifications. `work.rs` retains submission and interruption policy through consumer-sized `SubmissionContext` and `InterruptionContext` interfaces rather than receiving the global `Model`; only `adapter.rs` supplies concrete surface, workspace, modal, notification, host, after-edit, and persistence coordination. Unit tests use local fake contexts, while integration tests retain real-adapter coverage.
 
 The intended ownership is:
 
@@ -298,7 +306,7 @@ The first loop is intentionally small:
 2. Request a streaming model response.
 3. Append ordered assistant text and tool calls.
 4. Validate the provider round and resolve each call through `ToolRegistry`; unknown tool IDs produce error results.
-5. Execute `PreparedTool::Immediate` results within limits. For a main-thread tool, validate captured context and emit generic `MainThreadToolRequested` with an owned continuation; an `Exclusive` tool must be the sole call in its round.
+5. Execute `PreparedTool::Immediate` results within limits and emit `ContinuationReady` with an owned continuation. For a main-thread tool, validate captured context and emit generic `MainThreadToolRequested`; an `Exclusive` tool must be the sole call in its round.
 6. Append a bounded tool result.
 7. Continue until the provider stops, the user cancels, an error occurs, or an output limit is reached.
 
@@ -320,7 +328,7 @@ base_url = "https://api.openai.com/v1"
 api_key_env = "OPENAI_API_KEY"
 ```
 
-`base_url`, `model`, and `api_key_env` default to the values shown. `context_window` is optional and affects only footer occupancy reporting. Omit `provider` to leave the Agent unconfigured with the no-model login hint; no simulated provider is installed. The adapter reads the key only when a run starts; it does not store it in TOML, transcripts, notifications, logs, or tool output. Request/transport/status errors are redacted and bounded.
+`base_url`, `model`, and `api_key_env` default to the values shown. `context_window` is optional and controls footer occupancy plus automatic threshold compaction. Omit `provider` to leave the Agent unconfigured with the no-model login hint; no simulated provider is installed. The adapter reads the key only when a run starts; it does not store it in TOML, transcripts, notifications, logs, or tool output. Request/transport/status errors are redacted and bounded.
 
 OpenAI-compatible HTTP requests send `User-Agent: eggplant-editor/2.0.0`, derived from the workspace package version. Streaming responses use incremental UTF-8-safe SSE decoding. Deltas arrive through the same provider-neutral session, with an authoritative completion or failure. A response stopped for length fails rather than executing tool calls. The localhost test suite verifies actual HTTP request shape, streaming events, Unicode fragmentation, status errors, and API-key redaction without external network access.
 
@@ -378,7 +386,7 @@ See [Agent tools](agent-tools.md) for registry, path, result, revision, host-bou
 - Future tuning of the implemented byte/line limits and termination policy, informed by provider behavior and terminal responsiveness.
 - Final keybindings after conflict and context tests.
 - Latest-workspace startup continuation, older-session pagination, crash/in-flight recovery, and Pi-style branching/session trees.
-- Token accounting, visible context-budget policy, and compaction after transcript/tool workloads are measured.
+- Token accounting, visible context-budget policy, compaction, and headless production-path scenario coverage are complete; later provider cache policy remains independent.
 - Multi-file patch and session-review UX after one automatic revision-safe write works.
 
 Do not resolve these questions by introducing a general framework. Record the chosen behavior when a real consumer requires it.
