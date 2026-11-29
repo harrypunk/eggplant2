@@ -214,3 +214,105 @@ fn stale_or_duplicate_handoff_is_explicitly_ignored() {
         RunStatus::Waiting
     );
 }
+
+#[test]
+fn invalid_round_fails_the_active_run() {
+    let mut runtime = AgentRuntime::default();
+    let mut call = call("read", serde_json::json!({"path": "main.rs"}));
+    call.id.clear();
+    let run_id = suspend(&mut runtime, &call);
+    let mut context = TestContext::new(runtime, Vec::new(), false);
+
+    let result = ToolExecutor::new(
+        &mut context,
+        Arc::new(ToolRegistry::standard()),
+        run_id,
+        call,
+    )
+    .execute();
+
+    assert!(matches!(
+        result,
+        ToolExecutionResult::Failed { change: None }
+    ));
+    assert_eq!(
+        context.runtime.session().run().unwrap().status,
+        RunStatus::Failed("provider emitted an invalid tool call".to_string())
+    );
+}
+
+#[test]
+fn missing_continuation_fails_the_active_run() {
+    let mut runtime = AgentRuntime::default();
+    runtime.set_provider(Arc::new(TestProvider));
+    let call = call("read", serde_json::json!({"path": "main.rs"}));
+    let run_id = runtime.begin("question".to_string(), None, 1).unwrap().id;
+    runtime.apply_event(run_id, AgentEvent::ToolCalls(vec![call.clone()]));
+    let mut context = TestContext::new(runtime, Vec::new(), false);
+
+    let result = ToolExecutor::new(
+        &mut context,
+        Arc::new(ToolRegistry::standard()),
+        run_id,
+        call,
+    )
+    .execute();
+
+    assert!(matches!(
+        result,
+        ToolExecutionResult::Failed { change: None }
+    ));
+    assert_eq!(
+        context.runtime.session().run().unwrap().status,
+        RunStatus::Failed("agent tool continuation is unavailable".to_string())
+    );
+}
+
+#[test]
+fn missing_initial_context_fails_the_active_run() {
+    let mut runtime = AgentRuntime::default();
+    runtime.set_provider(Arc::new(TestProvider));
+    let call = call("read", serde_json::json!({"path": "main.rs"}));
+    let run_id = suspend(&mut runtime, &call);
+    let mut context = TestContext::new(runtime, Vec::new(), false);
+
+    let result = ToolExecutor::new(
+        &mut context,
+        Arc::new(ToolRegistry::standard()),
+        run_id,
+        call,
+    )
+    .execute();
+
+    assert!(matches!(
+        result,
+        ToolExecutionResult::Failed { change: None }
+    ));
+    assert_eq!(
+        context.runtime.session().run().unwrap().status,
+        RunStatus::Failed("agent tool context is unavailable".to_string())
+    );
+}
+
+#[test]
+fn cancelled_handoff_is_ignored_without_host_execution() {
+    let mut runtime = AgentRuntime::default();
+    let call = call("read", serde_json::json!({"path": "main.rs"}));
+    let run_id = suspend(&mut runtime, &call);
+    runtime.session_mut().cancel();
+    let mut context = TestContext::new(runtime, Vec::new(), false);
+
+    let result = ToolExecutor::new(
+        &mut context,
+        Arc::new(ToolRegistry::standard()),
+        run_id,
+        call,
+    )
+    .execute();
+
+    assert!(matches!(result, ToolExecutionResult::Ignored));
+    assert_eq!(
+        context.runtime.session().run().unwrap().status,
+        RunStatus::Cancelled
+    );
+}
