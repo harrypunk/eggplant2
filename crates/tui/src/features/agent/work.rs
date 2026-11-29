@@ -1807,6 +1807,36 @@ mod tests {
     }
 
     #[test]
+    fn consecutive_file_creation_does_not_reuse_stale_jump_positions() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut model = initial_model(Some(directory.path().to_path_buf())).unwrap();
+        let calls = ["first.ts", "second.ts"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, path)| eggplant_agent::ToolCall {
+                id: format!("create-{index}"),
+                name: "create".to_string(),
+                arguments: serde_json::json!({
+                    "path": path,
+                    "content": "x".repeat(446),
+                })
+                .to_string(),
+            })
+            .collect();
+        let (provider, requests) = ToolSequenceProvider::new(calls);
+        model.agent.set_provider(Arc::new(provider));
+
+        let saves = begin_write(&mut model);
+
+        assert_eq!(saves.len(), 2);
+        assert_eq!(requests.load(std::sync::atomic::Ordering::Relaxed), 3);
+        assert_eq!(
+            model.agent.session().run().unwrap().status,
+            RunStatus::Complete
+        );
+    }
+
+    #[test]
     fn read_then_write_supports_a_closed_file_and_restores_the_active_buffer() {
         let directory = tempfile::tempdir().unwrap();
         let target_path = directory.path().join("pyproject.toml");

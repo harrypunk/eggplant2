@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10, M11.1/M11.2, M12, M13, and M14.1–M14.3 are complete; the consecutive-create Helix panic is an active editor-safety blocker; broader shell separation is deferred to M15
+Current baseline: M10, M11.1/M11.2, M12, M13, and M14.1–M14.3 are complete; M14.4 is next; broader shell separation is deferred to M15
 
 ## Purpose
 
@@ -643,7 +643,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 14: Reliable agent tool-call lifecycle
 
-**Status: M14.1–M14.3 are complete; the reported Helix changeset panic is an active editor-safety blocker before M14.4.** Tool handoffs, recovery, action-oriented instructions, and neutral tool-package contracts are implemented. Live Kimi K3 smoke run 40 created and read back an exact-content file, then reported the confirmed result honestly.
+**Status: M14.1–M14.3 are complete; M14.4 is next.** Tool handoffs, recovery, action-oriented instructions, and neutral tool-package contracts are implemented. The standalone-document jump-history panic is fixed and covered by deterministic and live consecutive-create/write workflows. Live Kimi K3 smoke run 40 created and read back an exact-content file, and run 42 completed eight tool calls without a panic.
 
 **Goal:** every accepted provider round and tool handoff has an explicit, observable terminal or continuation outcome, including cancellation and infrastructure failure. Build on M13's application boundary and follow Pi's ordered lifecycle without copying its extension/session-tree machinery.
 

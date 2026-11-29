@@ -1588,8 +1588,8 @@ fn create_file_document_initializes_full_text_and_history() {
     assert_eq!(created.revision, 1);
 }
 
-#[test]
-fn consecutive_file_creation_keeps_view_history_within_each_document() {
+#[tokio::test]
+async fn consecutive_file_creation_keeps_view_history_within_each_document() {
     let directory = tempfile::tempdir().unwrap();
     let first_path = directory.path().join("first.ts");
     let second_path = directory.path().join("second.ts");
@@ -1600,6 +1600,12 @@ fn consecutive_file_creation_keeps_view_history_within_each_document() {
     let first = session
         .create_file_document(first_document, &"x".repeat(458))
         .unwrap();
+    let completion = session
+        .save_buffer(first.buffer_id)
+        .unwrap()
+        .perform()
+        .await;
+    session.complete_save(completion).unwrap();
     let second = session
         .create_file_document(second_document, "second file\n")
         .unwrap();

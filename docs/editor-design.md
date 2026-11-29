@@ -96,6 +96,15 @@ Start with the simplest map-based implementation that satisfies the invariants. 
 
 Adding a motion or editing feature should normally change only its feature module and the appropriate `ActiveEditor` capability. A session change is justified for buffer lifecycle, persistence, or session-level state—not for adding key-specific behavior. `session/tests.rs` owns the remaining lifecycle and capability integration tests.
 
+#### Extension and composition rules
+
+- Treat `EditorSession` as the owner of identity, revision, activation, dirty/save state, and related invariants, not as a plugin host or service locator.
+- Prefer pure feature decisions followed by thin imperative adapters. Navigation produces movement/destination intents; jump features resolve targets through their own state; styling uses registered `EditorDecorationContribution` values.
+- Extend behavior through existing command, keymap, decoration, and language-capability composition points. Do not add feature-specific terminal branches or a universal `EditorExtension`/`Service` trait.
+- Keep Helix documents, views, transactions, and history behind `ActiveEditor`/`EditorSession` adapters. Feature and tool packages must not manage those types directly.
+- Preserve one cursor/selection and all revision/bounds/cancellation invariants across every adapter implementation. A genuinely new core invariant may intentionally change the editor core; open-closed design does not prohibit necessary invariant changes.
+- Do not split `EditorSession` merely by file length. Extract state or policy only when a real consumer gives it independent ownership. For example, a future view feature may justify an active-view lifecycle module for retargeting, jump-history isolation, cursor preservation, and viewport policy.
+
 ### Preserving cursor and scroll when switching
 
 Switching buffers should not reset the user's position. Where that state lives depends on the selected adapter:
@@ -311,7 +320,7 @@ Helix already provides document opening, transaction application, history/undo/r
 
 **Costs:** constructors require Helix configuration and syntax-loader values; saving uses futures/Tokio; and the types contain broader language/tooling concerns.
 
-The spike must also verify ID ownership. In the current Helix source, `Editor::new_document` assigns `DocumentId`, while `Document` construction alone does not provide a general external ID-allocation API. Similarly, Helix's `Tree` normally assigns view IDs. Eggplant can use its own IDs at the adapter boundary, but multi-buffer/save/event behavior must not accidentally assume that standalone documents already receive unique Helix IDs.
+The spike must also verify ID ownership. In the current Helix source, `Editor::new_document` assigns `DocumentId`, while `Document` construction alone does not provide a general external ID-allocation API. Similarly, Helix's `Tree` normally assigns view IDs. Eggplant uses `BufferId` at its adapter boundary. When the shared active view retargets to another buffer, `EditorSession` resets Helix jump history to the target document's current selection so default/duplicate standalone `DocumentId` values cannot map stale positions through another document's changeset. Per-document cursor and viewport state remain intact. Consecutive agent-created files have regression coverage and live multi-file smoke verification.
 
 ### Decision criteria
 

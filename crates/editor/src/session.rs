@@ -842,9 +842,20 @@ impl EditorSession {
 
         match self.active_view.as_mut() {
             Some(active) => {
+                let changed_buffer = active.buffer != id;
                 active.buffer = id;
                 active.view.doc = document.id();
                 document.ensure_view_init(active.view.id);
+                if changed_buffer {
+                    // Standalone Helix documents share the default DocumentId. Do not let
+                    // selections for a previous buffer leak into this document's changesets.
+                    // Eggplant does not expose Helix jump navigation; cursor/view state remains
+                    // stored per document and is preserved independently.
+                    active.view.jumps = helix_view::view::JumpList::new((
+                        document.id(),
+                        document.selection(active.view.id).clone(),
+                    ));
+                }
             }
             None => {
                 let mut view = View::new(document.id(), gutters);
