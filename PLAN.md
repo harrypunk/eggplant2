@@ -730,6 +730,8 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 #### M16.3 — Durable summary and restore
 
+**Boundary:** use a separate consumer-sized `CompactionStore` and owned `CompactionRecord`; do not widen `SessionStore` or change existing session/message constructors. The SeaORM implementation owns its own migration/entity/module. Runtime persistence is optional and injected, while compaction-aware loading composes with—rather than changes—the existing session loader.
+
 - [ ] Add a backend-neutral compaction record containing the summary, trigger metadata, token measurements, and stable identity of the first retained message/run. Keep original messages/tool records unchanged.
 - [ ] Restore and project summary + retained history in the same order after restart; reject stale compaction completions through session revision/identity checks.
 - [ ] Show compacting/compacted/failed state and resulting context measurement without changing the raw transcript or falsely claiming deleted history.
