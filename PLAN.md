@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10, M11.1/M11.2, M12, M13, and M14 are complete; M15 remains deferred; M16 defines compaction and M17 defines a minimal headless test/debug consumer
+Current baseline: M10, M11.1/M11.2, M12, M13, and M14 are complete; M15 executable composition is active; M16 defines compaction and M17 defines a minimal headless test/debug consumer
 
 ## Purpose
 
@@ -88,7 +88,7 @@ Each milestone should remain small enough to review independently. Update this f
 - [x] Startup/open errors restore the terminal and report clearly.
 - [x] Add file, folder, missing-path, and no-path tests.
 
-**Exit criteria:** `cargo run -p tui -- <file>` displays and edits the file; `<folder>` shows an explorer with no active document.
+**Exit criteria:** `cargo run -p eggplant -- <file>` displays and edits the file; `<folder>` shows an explorer with no active document.
 
 ### Milestone 2: Functional explorer and focus workflow
 
@@ -691,13 +691,13 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 15: Application shell separation
 
-**Status: deferred.** Start only when a concrete headless frontend, reuse requirement, or measured maintenance problem justifies the migration; it is not a prerequisite for M14.4 or M16.
+**Status: active.** Executable-owned OpenAI/SeaORM composition is complete. Further slices must identify concrete consumers and changed ownership boundaries; no wholesale `Model` or effects migration is implied.
 
 **Goal:** separate remaining application-shell policy from terminal infrastructure without destabilizing the editor or introducing a generic service framework.
 
 - [ ] Extract session-selection/provider workflow policy only where a UI-neutral consumer needs it; modal state, keymaps, props, and presentation remain in TUI.
 - [ ] Separate generic application messages/effects and save/lifecycle policy from terminal input routing and effect scheduling through narrow adapters.
-- [ ] Move concrete OpenAI/SeaORM selection to executable composition when the TUI library has a real consumer requiring infrastructure independence.
+- [x] Move concrete OpenAI/SeaORM selection to executable composition when the TUI library has a real consumer requiring infrastructure independence.
 - [ ] Preserve the intentional Elm `Model` composition root while narrowing leaf workflow interfaces; do not split or relocate `Model` as an end in itself.
 - [ ] Enforce dependency direction primarily through crate manifests and headless behavioral tests rather than brittle source-text scans.
 

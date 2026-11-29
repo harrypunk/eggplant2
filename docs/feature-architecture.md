@@ -37,6 +37,7 @@ One registration per feature is allowed and desirable. “Open for extension” 
 
 | Responsibility | Owner |
 | --- | --- |
+| Concrete OpenAI/SeaORM adapter selection and executable startup | `eggplant` executable crate |
 | Terminal initialization/restoration and the single event loop | Shell runtime |
 | Configuration loading and startup diagnostics | Shell startup |
 | Running state, quit/close coordination, and deferred lifecycle actions | Shell lifecycle |

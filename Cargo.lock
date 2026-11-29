@@ -810,6 +810,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "eggplant"
+version = "2.0.0"
+dependencies = [
+ "color-eyre",
+ "eggplant-agent",
+ "eggplant-agent-openai",
+ "eggplant-agent-storage",
+ "eggplant-agent-storage-seaorm",
+ "tempfile",
+ "tokio",
+ "tui",
+]
+
+[[package]]
 name = "eggplant-agent"
 version = "2.0.0"
 dependencies = [
@@ -5119,7 +5133,6 @@ dependencies = [
  "editor",
  "eggplant-agent",
  "eggplant-agent-editor",
- "eggplant-agent-openai",
  "eggplant-agent-storage",
  "eggplant-agent-storage-seaorm",
  "futures-util",

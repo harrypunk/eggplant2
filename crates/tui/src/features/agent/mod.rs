@@ -11,7 +11,8 @@ mod presentation;
 mod prompt;
 mod prompt_command;
 mod references;
-pub(crate) mod registry;
+mod registry;
+pub use registry::ToolRegistry;
 mod retry;
 mod run;
 mod runtime;
@@ -43,7 +44,7 @@ pub use prompt_command::{
 };
 pub(crate) use prompt_command::{PromptCommandMovement, PromptCommandState, execute, submission};
 pub use references::{FileReferenceStatus, FileReferenceView};
-pub(crate) use retry::retry_executor;
+pub use retry::retry_executor;
 pub use runtime::{AgentApplyOutcome, AgentRuntime, RunStarted, SessionReset, SessionRestored};
 pub use sessions::{SessionSelectorNotice, SessionSelectorPage, SessionSelectorState};
 pub use state::AgentState;

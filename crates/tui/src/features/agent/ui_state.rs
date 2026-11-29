@@ -114,7 +114,6 @@ impl AgentUiState {
         self.prompt.input()
     }
 
-    #[cfg(test)]
     pub fn set_prompt(&mut self, value: impl Into<String>) {
         self.prompt.set_value(value);
     }

@@ -21,7 +21,7 @@ mkdir "$workdir/nested"
 printf 'nested\n' > "$workdir/nested/c.txt"
 printf 'ignored.txt\n' > "$workdir/.gitignore"
 printf 'ignored\n' > "$workdir/ignored.txt"
-cargo run -p tui -- "$workdir"
+cargo run -p eggplant -- "$workdir"
 ```
 
 ## Interactive checks

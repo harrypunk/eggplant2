@@ -23,7 +23,6 @@ impl AgentPrompt {
         &self.input
     }
 
-    #[cfg(test)]
     pub fn set_value(&mut self, value: impl Into<String>) {
         self.input.set_value(value);
         self.commands.clear();

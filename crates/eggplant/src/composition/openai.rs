@@ -4,7 +4,7 @@ use eggplant_agent::{AgentProvider, ToolDescriptor};
 use eggplant_agent_openai::{OpenAiConfig, OpenAiProvider};
 use eggplant_agent_storage::{ProviderAuthType, ProviderCredential};
 
-use crate::capabilities::openai::{OpenAiCatalogFuture, OpenAiProviderFactory};
+use tui::capabilities::openai::{OpenAiCatalogFuture, OpenAiProviderFactory};
 
 #[derive(Debug)]
 pub struct OpenAiFactory {

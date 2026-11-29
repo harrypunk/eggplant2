@@ -1,8 +1,10 @@
+mod composition;
+
 use std::sync::Arc;
 
+use composition::agent::configure as configure_agent;
 use tui::{
     capabilities::page_scroll::PageScroll,
-    composition::agent::configure as configure_agent,
     config::{Config, load_language_servers},
     manager::{command_registry::CommandRegistry, text_input_registry::TextInputRegistry},
     runtime,

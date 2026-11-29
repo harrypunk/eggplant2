@@ -8,7 +8,7 @@ use eggplant_agent::{
 #[derive(Debug)]
 pub(super) struct TokioRetryWaiter;
 
-pub(crate) fn retry_executor(policy: RetryPolicy) -> Arc<RetryExecutor> {
+pub fn retry_executor(policy: RetryPolicy) -> Arc<RetryExecutor> {
     Arc::new(RetryExecutor::new(policy, Arc::new(TokioRetryWaiter)))
 }
 

@@ -54,11 +54,11 @@ impl AgentState {
         self.tools.clone()
     }
 
-    pub(crate) fn tool_descriptors(&self) -> Vec<eggplant_agent::ToolDescriptor> {
+    pub fn tool_descriptors(&self) -> Vec<eggplant_agent::ToolDescriptor> {
         self.tools.descriptors()
     }
 
-    pub(crate) fn set_tool_registry(&mut self, tools: Arc<ToolRegistry>) {
+    pub fn set_tool_registry(&mut self, tools: Arc<ToolRegistry>) {
         self.tools = tools;
     }
 
@@ -82,7 +82,6 @@ impl AgentState {
         self.ui.prompt_state()
     }
 
-    #[cfg(test)]
     pub fn set_prompt(&mut self, value: impl Into<String>) {
         self.ui.set_prompt(value);
     }
@@ -228,7 +227,7 @@ impl AgentState {
         self.runtime.set_session_store(store);
     }
 
-    pub(crate) fn storage_error(&self) -> Option<&str> {
+    pub fn storage_error(&self) -> Option<&str> {
         self.runtime.storage_error()
     }
 

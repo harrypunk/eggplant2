@@ -11,8 +11,8 @@ use eggplant_agent_storage_seaorm::{
 };
 
 use super::openai::OpenAiFactory;
-use crate::{
-    agent::{LoadedSession, load_session, registry::ToolRegistry},
+use tui::{
+    agent::{LoadedSession, ToolRegistry, load_session},
     config::{Config, default_agent_database_path},
     data_object::Model,
 };
@@ -20,7 +20,7 @@ use crate::{
 /// Configure agent persistence and the statically selected provider before terminal startup.
 pub async fn configure(config: &Config, model: &mut Model) -> color_eyre::Result<()> {
     let runtime = model.agent.runtime_mut();
-    runtime.set_retry_executor(crate::agent::retry_executor(RetryPolicy::default()));
+    runtime.set_retry_executor(tui::agent::retry_executor(RetryPolicy::default()));
     model
         .agent
         .set_tool_registry(Arc::new(ToolRegistry::standard()));
@@ -255,7 +255,7 @@ mod tests {
     use eggplant_agent_storage::{FinalizedRun, MessageRecord, RunRecord, SessionRecord};
 
     use super::*;
-    use crate::manager::{effect::Effect, message_manager::MessageManager};
+    use tui::manager::{effect::Effect, message_manager::MessageManager};
 
     async fn execute(
         manager: &MessageManager,
@@ -425,8 +425,7 @@ mod tests {
         drop(store);
         let mut config = Config::default();
         config.features.agent.session_db = Some(path);
-        let mut model =
-            crate::startup::initial_model(Some(directory.path().to_path_buf())).unwrap();
+        let mut model = tui::startup::initial_model(Some(directory.path().to_path_buf())).unwrap();
 
         configure(&config, &mut model).await.unwrap();
 
@@ -444,13 +443,13 @@ mod tests {
         let manager = MessageManager::default();
         manager.update(
             &mut model,
-            crate::data_object::Message::InvokeCommand(crate::data_object::CommandId("agent_open")),
+            tui::data_object::Message::InvokeCommand(tui::data_object::CommandId("agent_open")),
         );
         model.agent.set_prompt("next");
         let effect = manager
             .update(
                 &mut model,
-                crate::data_object::Message::InvokeCommand(crate::data_object::CommandId(
+                tui::data_object::Message::InvokeCommand(tui::data_object::CommandId(
                     "agent_submit",
                 )),
             )
@@ -539,8 +538,7 @@ mod tests {
         }
 
         let directory = tempfile::tempdir().unwrap();
-        let mut model =
-            crate::startup::initial_model(Some(directory.path().to_path_buf())).unwrap();
+        let mut model = tui::startup::initial_model(Some(directory.path().to_path_buf())).unwrap();
         model.agent.set_session_store(Arc::new(FailingStore));
 
         restore_latest_workspace_session(&mut model).await;
@@ -563,7 +561,7 @@ mod tests {
             ("openai", "https://api.openai.com/v1", "gpt-test", 10),
             (
                 "kimi-for-coding",
-                crate::provider_login::DEFAULT_KIMI_FOR_CODING_ENDPOINT,
+                tui::provider_login::DEFAULT_KIMI_FOR_CODING_ENDPOINT,
                 "k3-256k",
                 20,
             ),

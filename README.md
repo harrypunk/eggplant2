@@ -19,7 +19,7 @@ The **inline AI agent supports fake and OpenAI-compatible providers**, editable 
 ## Run
 
 ```sh
-cargo run -p tui -- [FILE_OR_FOLDER]
+cargo run -p eggplant -- [FILE_OR_FOLDER]
 ```
 
 Without a path, Eggplant opens the empty editor. A file opens a buffer; a folder opens a workspace explorer without implicitly opening a document.
@@ -37,6 +37,7 @@ crates/
 ├── agent-editor/ # UI-neutral agent/editor orchestration, tools, and session runtime
 ├── app/       # UI-neutral application capabilities and provider interfaces
 ├── editor/    # Documents, buffers, editing, viewport, and persistence
+├── eggplant/   # Executable startup and concrete provider/storage composition
 ├── tui/       # Terminal runtime, application state, features, and rendering
 └── vcs/       # Optional Git capability with private Helix/Gitoxide types
 ```

@@ -4,17 +4,15 @@ version.workspace = true
 edition.workspace = true
 
 [features]
-# Storage adapters are selected in composition/agent.rs. Keep workflows dependent on
-# SessionStore and ProviderCredentialStore, not on a concrete database implementation.
+# Workflows depend on neutral provider/storage ports. Concrete OpenAI/SeaORM
+# adapters are selected only by the separate eggplant executable crate.
 # Planned, not implemented: agent-mysql and agent-postgres adapter features.
 
 [dependencies]
 app.workspace = true
 eggplant-agent.workspace = true
 eggplant-agent-editor.workspace = true
-eggplant-agent-openai.workspace = true
 eggplant-agent-storage.workspace = true
-eggplant-agent-storage-seaorm = { path = "../agent-storage-seaorm" }
 futures-util = "0.3"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 color-eyre = "0.6.5"
@@ -39,4 +37,5 @@ serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 
 [dev-dependencies]
+eggplant-agent-storage-seaorm = { path = "../agent-storage-seaorm" }
 tempfile = "3.27"

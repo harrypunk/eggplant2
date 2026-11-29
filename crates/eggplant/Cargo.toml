@@ -1,0 +1,18 @@
+[package]
+name = "eggplant"
+version.workspace = true
+edition.workspace = true
+description = "Eggplant terminal editor executable and concrete infrastructure composition"
+license = "MIT"
+
+[dependencies]
+tui = { path = "../tui" }
+eggplant-agent.workspace = true
+eggplant-agent-openai.workspace = true
+eggplant-agent-storage.workspace = true
+eggplant-agent-storage-seaorm = { path = "../agent-storage-seaorm" }
+color-eyre = "0.6.5"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[dev-dependencies]
+tempfile = "3.27"
