@@ -1,5 +1,6 @@
 //! OpenAI-compatible streaming provider for `eggplant-agent`.
 
+mod request;
 mod thinking;
 pub use thinking::{
     NoThinkingPolicy, ReasoningEffort, ReasoningEffortPolicy, ThinkingRequestPolicy,
@@ -8,10 +9,13 @@ pub use thinking::{
 use std::{collections::BTreeSet, fmt, sync::Arc, time::Duration};
 
 use eggplant_agent::{
-    AgentError, AgentEvent, AgentProvider, AgentRequest, ProviderMessageRole, ThinkingOption,
-    TokenUsage, ToolCall, ToolDescriptor,
+    AgentError, AgentEvent, AgentProvider, AgentRequest, ThinkingOption, TokenUsage, ToolCall,
+    ToolDescriptor,
 };
 use futures_util::StreamExt as _;
+use request::request_body;
+#[cfg(test)]
+use request::request_messages;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -276,90 +280,6 @@ impl AgentProvider for OpenAiProvider {
     }
 }
 
-fn request_body(
-    model: &str,
-    request: &AgentRequest,
-    thinking: &dyn ThinkingRequestPolicy,
-    tools: &[ToolDescriptor],
-) -> Value {
-    let mut body = serde_json::json!({
-        "model": model,
-        "messages": request_messages(request),
-        "tools": OpenAiToolDeclarations { tools }.render(),
-        "stream": true,
-        "stream_options": {"include_usage": true},
-    });
-    if let Some(id) = request.thinking_id.as_ref() {
-        thinking.apply(id, &mut body);
-    }
-    body
-}
-
-fn request_messages(request: &AgentRequest) -> Value {
-    let mut messages = Vec::with_capacity(request.history.len() + 2);
-    if !request.instructions.trim().is_empty() {
-        messages.push(serde_json::json!({
-            "role": "system",
-            "content": request.instructions,
-        }));
-    }
-    messages.extend(request.history.iter().map(|message| {
-        let mut value = serde_json::json!({
-            "role": match message.role {
-                ProviderMessageRole::System => "system",
-                ProviderMessageRole::User => "user",
-                ProviderMessageRole::Assistant => "assistant",
-                ProviderMessageRole::Tool => "tool",
-            },
-            "content": message.content,
-        });
-        if !message.tool_calls.is_empty() {
-            value["tool_calls"] = message
-                .tool_calls
-                .iter()
-                .map(|call| {
-                    serde_json::json!({
-                        "id": call.id,
-                        "type": "function",
-                        "function": {"name": call.name, "arguments": call.arguments},
-                    })
-                    .clone()
-                })
-                .collect();
-        }
-        if let Some(call_id) = &message.tool_call_id {
-            value["tool_call_id"] = Value::String(call_id.clone());
-        }
-        value
-    }));
-    if !request.prompt.is_empty() {
-        messages.push(serde_json::json!({"role": "user", "content": request.prompt}));
-    }
-    Value::Array(messages)
-}
-
-struct OpenAiToolDeclarations<'a> {
-    tools: &'a [ToolDescriptor],
-}
-
-impl OpenAiToolDeclarations<'_> {
-    fn render(&self) -> Value {
-        self.tools
-            .iter()
-            .map(|tool| {
-                serde_json::json!({
-                    "type": "function",
-                    "function": {
-                        "name": tool.id.as_str(),
-                        "description": tool.description,
-                        "parameters": tool.parameters,
-                    }
-                })
-            })
-            .collect()
-    }
-}
-
 #[derive(Default)]
 struct SseDecoder {
     buffer: Vec<u8>,
@@ -487,6 +407,16 @@ mod tests {
     };
 
     use super::*;
+
+    fn request_json(
+        model: &str,
+        request: &AgentRequest,
+        thinking: &dyn ThinkingRequestPolicy,
+        tools: &[ToolDescriptor],
+    ) -> Value {
+        serde_json::to_value(request_body(model, request, thinking, tools))
+            .expect("typed request must serialize in tests")
+    }
 
     #[test]
     fn decodes_fragmented_utf8_deltas_and_completion() {
@@ -656,16 +586,16 @@ mod tests {
     fn selected_thinking_option_adds_reasoning_effort_without_changing_default_requests() {
         let base = AgentRequest::new("question".to_string(), Default::default());
         let policy = ReasoningEffortPolicy::standard();
-        let default_body = request_body("model", &base, &policy, &[]);
+        let default_body = request_json("model", &base, &policy, &[]);
         assert!(default_body.get("reasoning_effort").is_none());
 
         let high = base.with_thinking_id(ThinkingId::new("high"));
-        let body = request_body("model", &high, &policy, &[]);
+        let body = request_json("model", &high, &policy, &[]);
         assert_eq!(body["reasoning_effort"], "high");
 
         let off = AgentRequest::new("question".to_string(), Default::default())
             .with_thinking_id(ThinkingId::new("off"));
-        let body = request_body("model", &off, &policy, &[]);
+        let body = request_json("model", &off, &policy, &[]);
         assert!(body.get("reasoning_effort").is_none());
 
         assert!(
@@ -676,7 +606,7 @@ mod tests {
         );
         let extended = AgentRequest::new("question".to_string(), Default::default())
             .with_thinking_id(ThinkingId::new("xhigh"));
-        let body = request_body("model", &extended, &policy, &[]);
+        let body = request_json("model", &extended, &policy, &[]);
         assert!(body.get("reasoning_effort").is_none());
     }
 
@@ -693,7 +623,7 @@ mod tests {
         let request = AgentRequest::new("question".to_string(), Default::default())
             .with_thinking_id(ThinkingId::new("medium2026"));
 
-        let body = request_body("model", &request, &policy, &[]);
+        let body = request_json("model", &request, &policy, &[]);
 
         assert_eq!(policy.options()[0].id, ThinkingId::new("medium2026"));
         assert_eq!(body["reasoning_effort"], "reason-v1");
@@ -709,7 +639,7 @@ mod tests {
             serde_json::json!({"type": "object", "additionalProperties": false}),
         )];
 
-        let body = request_body("model", &request, &policy, &tools);
+        let body = request_json("model", &request, &policy, &tools);
 
         assert_eq!(body["tools"].as_array().unwrap().len(), 1);
         assert!(body.get("tool_choice").is_none());

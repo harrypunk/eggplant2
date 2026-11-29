@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
 
 use eggplant_agent::{ThinkingId, ThinkingOption};
-use serde_json::Value;
 
-/// OpenAI-compatible reasoning capability and request serialization policy.
+/// OpenAI-compatible reasoning capability and request-field selection policy.
 pub trait ThinkingRequestPolicy: std::fmt::Debug + Send + Sync {
     fn options(&self) -> &[ThinkingOption];
-    fn apply(&self, id: &ThinkingId, body: &mut Value);
+    fn reasoning_effort(&self, id: &ThinkingId) -> Option<&str>;
 }
 
 #[derive(Debug, Default)]
@@ -17,7 +16,9 @@ impl ThinkingRequestPolicy for NoThinkingPolicy {
         &[]
     }
 
-    fn apply(&self, _id: &ThinkingId, _body: &mut Value) {}
+    fn reasoning_effort(&self, _id: &ThinkingId) -> Option<&str> {
+        None
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -68,10 +69,8 @@ impl ThinkingRequestPolicy for ReasoningEffortPolicy {
         &self.options
     }
 
-    fn apply(&self, id: &ThinkingId, body: &mut Value) {
-        if let Some(value) = self.wire_values.get(id) {
-            body["reasoning_effort"] = Value::String(value.clone());
-        }
+    fn reasoning_effort(&self, id: &ThinkingId) -> Option<&str> {
+        self.wire_values.get(id).map(String::as_str)
     }
 }
 
