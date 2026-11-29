@@ -28,7 +28,7 @@ pub use error::{AgentError, AgentErrorKind};
 pub use event::AgentEvent;
 pub use message::{ChatMessage, MessagePart, MessageRole, ProviderMessage, ProviderMessageRole};
 pub use provider::{AgentEventSink, AgentProvider, AgentStreamFuture};
-pub use request::AgentRequest;
+pub use request::{AgentRequest, DEFAULT_AGENT_INSTRUCTIONS};
 pub use retry::{
     RetryDecision, RetryErrorClassifier, RetryExecutor, RetryOutcome, RetryPolicy, RetrySchedule,
     RetryWaitFuture, RetryWaitOutcome, RetryWaiter, StructuredErrorClassifier,

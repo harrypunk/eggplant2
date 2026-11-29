@@ -296,42 +296,42 @@ fn request_body(
 }
 
 fn request_messages(request: &AgentRequest) -> Value {
-    if request.history.is_empty() {
-        return serde_json::json!([{"role": "user", "content": request.prompt}]);
+    let mut messages = Vec::with_capacity(request.history.len() + 2);
+    if !request.instructions.trim().is_empty() {
+        messages.push(serde_json::json!({
+            "role": "system",
+            "content": request.instructions,
+        }));
     }
-    let mut messages = request
-        .history
-        .iter()
-        .map(|message| {
-            let mut value = serde_json::json!({
-                "role": match message.role {
-                    ProviderMessageRole::System => "system",
-                    ProviderMessageRole::User => "user",
-                    ProviderMessageRole::Assistant => "assistant",
-                    ProviderMessageRole::Tool => "tool",
-                },
-                "content": message.content,
-            });
-            if !message.tool_calls.is_empty() {
-                value["tool_calls"] = message
-                    .tool_calls
-                    .iter()
-                    .map(|call| {
-                        serde_json::json!({
-                            "id": call.id,
-                            "type": "function",
-                            "function": {"name": call.name, "arguments": call.arguments},
-                        })
-                        .clone()
+    messages.extend(request.history.iter().map(|message| {
+        let mut value = serde_json::json!({
+            "role": match message.role {
+                ProviderMessageRole::System => "system",
+                ProviderMessageRole::User => "user",
+                ProviderMessageRole::Assistant => "assistant",
+                ProviderMessageRole::Tool => "tool",
+            },
+            "content": message.content,
+        });
+        if !message.tool_calls.is_empty() {
+            value["tool_calls"] = message
+                .tool_calls
+                .iter()
+                .map(|call| {
+                    serde_json::json!({
+                        "id": call.id,
+                        "type": "function",
+                        "function": {"name": call.name, "arguments": call.arguments},
                     })
-                    .collect();
-            }
-            if let Some(call_id) = &message.tool_call_id {
-                value["tool_call_id"] = Value::String(call_id.clone());
-            }
-            value
-        })
-        .collect::<Vec<_>>();
+                    .clone()
+                })
+                .collect();
+        }
+        if let Some(call_id) = &message.tool_call_id {
+            value["tool_call_id"] = Value::String(call_id.clone());
+        }
+        value
+    }));
     if !request.prompt.is_empty() {
         messages.push(serde_json::json!({"role": "user", "content": request.prompt}));
     }
@@ -482,7 +482,9 @@ fn bounded(message: &str) -> String {
 mod tests {
     use std::sync::Arc;
 
-    use eggplant_agent::{CancellationToken, ProviderMessage, ThinkingId};
+    use eggplant_agent::{
+        CancellationToken, DEFAULT_AGENT_INSTRUCTIONS, ProviderMessage, ThinkingId,
+    };
 
     use super::*;
 
@@ -568,11 +570,45 @@ mod tests {
         assert_eq!(
             request_messages(&request),
             serde_json::json!([
+                {"role": "system", "content": DEFAULT_AGENT_INSTRUCTIONS},
                 {"role": "user", "content": "first question"},
                 {"role": "assistant", "content": "first answer"},
                 {"role": "user", "content": "second question"},
             ])
         );
+    }
+
+    #[test]
+    fn coding_agent_instructions_are_one_system_message_for_initial_and_follow_up_requests() {
+        let requests = [
+            AgentRequest::new("create a module".to_string(), CancellationToken::default()),
+            AgentRequest::follow_up(
+                vec![
+                    ProviderMessage::user("create a module".to_string()),
+                    ProviderMessage::tool("call-1".to_string(), "created".to_string()),
+                ],
+                CancellationToken::default(),
+            ),
+        ];
+
+        for request in requests {
+            let messages = request_messages(&request);
+            let messages = messages.as_array().unwrap();
+            assert_eq!(
+                messages.first(),
+                Some(&serde_json::json!({
+                    "role": "system",
+                    "content": DEFAULT_AGENT_INSTRUCTIONS,
+                }))
+            );
+            assert_eq!(
+                messages
+                    .iter()
+                    .filter(|message| message["role"] == "system")
+                    .count(),
+                1
+            );
+        }
     }
 
     #[test]
@@ -676,6 +712,7 @@ mod tests {
         let body = request_body("model", &request, &policy, &tools);
 
         assert_eq!(body["tools"].as_array().unwrap().len(), 1);
+        assert!(body.get("tool_choice").is_none());
         assert_eq!(body["tools"][0]["function"]["name"], "custom");
         assert_eq!(
             body["tools"][0]["function"]["parameters"]["additionalProperties"],
@@ -790,6 +827,8 @@ mod tests {
         assert!(request.contains("gpt-test"));
         assert!(request.contains("\"stream_options\":{\"include_usage\":true}"));
         assert!(request.contains("hello"));
+        assert!(request.contains("\"role\":\"system\""));
+        assert!(request.contains("instead of merely describing"));
         assert!(request.contains("write"));
         unsafe { std::env::remove_var(key_env) };
     }

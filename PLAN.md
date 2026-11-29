@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10, M11.1/M11.2, M12, M13, and M14.1 are complete; M14.2 is next; broader shell separation is deferred to M15
+Current baseline: M10, M11.1/M11.2, M12, M13, and M14.1 are complete; M14.2 implementation is in review with live-provider smoke verification pending; broader shell separation is deferred to M15
 
 ## Purpose
 
@@ -643,7 +643,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 14: Reliable agent tool-call lifecycle
 
-**Status: M14.1 complete; M14.2 action-oriented tool invocation is next.** Total handoff outcomes, lifecycle visibility, retry safety/visibility, and the failure matrix are implemented. SQLite evidence shows successful historical writes but newer explanation-only runs with no tool calls; the next gap is provider behavior, not handoff execution.
+**Status: M14.1 complete; M14.2 action-policy implementation is in review, with live-provider smoke verification pending.** Total handoff outcomes, lifecycle visibility, retry safety/visibility, and the failure matrix are implemented. SQLite evidence showed successful historical writes but newer explanation-only runs with no tool calls; the current gap is provider behavior, not handoff execution.
 
 **Goal:** every accepted provider round and tool handoff has an explicit, observable terminal or continuation outcome, including cancellation and infrastructure failure. Build on M13's application boundary and follow Pi's ordered lifecycle without copying its extension/session-tree machinery.
 
@@ -659,10 +659,11 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 #### M14.2 — Action-oriented tool invocation
 
-- [ ] Add concise provider-neutral coding-agent instructions, serialized once as a system message by the OpenAI-compatible adapter on initial and tool-continuation requests.
-- [ ] Instruct the model to use available tools when a prompt requests or clearly implies workspace changes, inspect before mutation, and report actual results instead of merely presenting code.
-- [ ] Preserve direct text answers for explanation-only questions; do not force tool invocation globally with `tool_choice=required`.
-- [ ] Test system-message serialization across initial/follow-up rounds and run a live-provider smoke test demonstrating an actual create/write followed by an honest summary.
+- [x] Add concise provider-neutral coding-agent instructions, serialized once as a system message by the OpenAI-compatible adapter on initial and tool-continuation requests.
+- [x] Instruct the model to use available tools when a prompt requests or clearly implies workspace changes, inspect before mutation, and report actual results instead of merely presenting code.
+- [x] Preserve direct text answers for explanation-only questions; do not force tool invocation globally with `tool_choice=required`.
+- [x] Test system-message serialization across initial/follow-up rounds and the localhost HTTP request shape.
+- [ ] Run a live-provider smoke test demonstrating an actual create/write followed by an honest summary.
 
 #### M14.3 — Pi-style failed-turn recovery
 
