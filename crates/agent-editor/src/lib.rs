@@ -11,6 +11,7 @@ mod registry;
 mod run;
 mod runtime;
 mod scenario;
+mod shell;
 mod storage;
 mod summarize;
 mod tools;
@@ -37,6 +38,7 @@ pub use runtime::{
     SessionReset, SessionRestored,
 };
 pub use scenario::{AgentScenario, ScenarioError, ScenarioReport, ScenarioRound, ScenarioScript};
+pub use shell::ShellTool;
 pub use storage::{
     Finalization, FinalizationError, LoadedSession, finalized_run, load_session, load_session_page,
     load_session_with_compactions,

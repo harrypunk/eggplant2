@@ -460,7 +460,11 @@ impl AgentRun {
     ) -> ToolExecution {
         match calls {
             [call] if !self.cancellation.is_cancelled() => {
-                match self.tools.prepare(call, &self.context) {
+                match self.tools.prepare_with_cancellation(
+                    call,
+                    &self.context,
+                    self.cancellation.clone(),
+                ) {
                     ToolPreparation::MainThread => ToolExecution::MainThread(call.clone()),
                     ToolPreparation::Immediate(result) => {
                         ToolExecution::Results(vec![super::tools::bound_result(
@@ -480,7 +484,11 @@ impl AgentRun {
                             content: "cancelled".to_string(),
                             truncated: false,
                         },
-                        false => match self.tools.prepare(call, &self.context) {
+                        false => match self.tools.prepare_with_cancellation(
+                            call,
+                            &self.context,
+                            self.cancellation.clone(),
+                        ) {
                             ToolPreparation::Immediate(result) => result,
                             ToolPreparation::MainThread => super::tools::error(
                                 call,

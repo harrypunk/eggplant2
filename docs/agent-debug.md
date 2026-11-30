@@ -180,6 +180,8 @@ assert_eq!(report.run.unwrap().status, RunStatus::Complete);
 
 Grep scenarios can cover three explicit scopes: workspace-default ignores, an explicit ignored file/directory path, and `include_ignored`. Use `glob` to narrow large dependency searches; `.git` internals remain excluded and scan limits are reported as truncation.
 
+Command-verification scenarios use the same script API with `name: "bash"`. `LocalCommandExecutor` runs `/bin/sh -lc` in the scenario workspace with a 30-second default timeout, secret-safe environment, and 50 KiB combined-output cap. Nonzero output is retained, and cancellation/timeout kills the process group. Mock package scripts can therefore be tested without installing Bun, Node, Python, or another runtime.
+
 The existing scenarios show complete examples of streamed text, tool calls, failures, cancellation, and consecutive edits:
 
 - [Basic scenario construction and real workspace creation](../crates/agent-editor/src/scenario/tests.rs)

@@ -26,7 +26,7 @@ Adopt these ideas:
 - An agent loop independent of terminal rendering and key handling.
 - Tools described by narrow request/result contracts and executed outside the model abstraction.
 - Session state that can drive interactive, print, or other frontends without encoding terminal policy.
-- Pi core's lack of built-in tool approval prompts: Eggplant's supported `read`/`grep`/`edit`/`write`/`create` calls execute without per-call or session approval while retaining Eggplant's validation and editor invariants.
+- Pi core's lack of built-in tool approval prompts: Eggplant's supported `read`/`grep`/`edit`/`write`/`create`/`bash` calls execute without per-call or session approval while retaining Eggplant's validation and editor invariants.
 - Useful defaults without requiring sub-agents, plan mode, an extension host, or a general plugin platform in the first slice.
 
 Do not copy:
@@ -339,7 +339,7 @@ The adapter's fixed request envelope, messages, function calls, and tool declara
 
 ### Unified tool declarations and execution
 
-`crates/agent` owns provider-neutral `ToolId`, `ToolDescriptor`, and `ToolConcurrency::{Shared, Exclusive}` values. A descriptor carries its ID, description, JSON Schema `parameters`, and concurrency without depending on OpenAI or the TUI. The production composition builds one standard application `ToolRegistry` containing `ReadTool`, `GrepTool`, `ExactReplacement`, `FullFileWrite`, and `FileCreation`. Registration rejects duplicate/empty IDs and empty descriptions; round validation uses typed errors to distinguish malformed calls from exclusive-batch violations. The same registry supplies descriptors and prepares executions. Neither `run.rs` nor `tools.rs` dispatches implementations by matching tool-name strings, and an unknown ID returns a tool error result.
+`crates/agent` owns provider-neutral `ToolId`, `ToolDescriptor`, and `ToolConcurrency::{Shared, Exclusive}` values. A descriptor carries its ID, description, JSON Schema `parameters`, and concurrency without depending on OpenAI or the TUI. The production composition builds one standard application `ToolRegistry` containing `ReadTool`, `GrepTool`, `ExactReplacement`, `FullFileWrite`, `FileCreation`, and `ShellTool`. Registration rejects duplicate/empty IDs and empty descriptions; round validation uses typed errors to distinguish malformed calls from exclusive-batch violations. The same registry supplies descriptors and prepares executions. Neither `run.rs` nor `tools.rs` dispatches implementations by matching tool-name strings, and an unknown ID returns a tool error result.
 
 Malformed identities, duplicate call IDs, and oversized arguments fail before execution. An otherwise valid batch containing an exclusive mutation is recoverable: shared tools may return results, every exclusive/main-thread call receives a corrective error without executing, and all results return to the provider so it can retry within the tool contract. Exclusive batching therefore never executes the mutation or terminates the run merely because the provider combined calls.
 
@@ -360,11 +360,11 @@ There are no approval keys, approval modal, pending approval state, or approval-
 ## Safety summary
 
 - Read and grep are bounded and workspace-scoped by default. Grep also supports explicit ignored dependency directories and opt-in `include_ignored` searches; `.git` internals and outside-workspace content remain excluded.
-- Read/grep/edit/write/create execute automatically without per-call or session approval prompts, following Pi core's lack of built-in prompts.
-- `Exclusive` tools execute alone in a provider round; currently `edit`, `write`, and `create` are exclusive.
+- Read/grep/edit/write/create/bash execute automatically without per-call or session approval prompts, following Pi core's lack of built-in prompts.
+- `Exclusive` tools execute alone in a provider round; currently `edit`, `write`, `create`, and `bash` are exclusive.
 - Writes retain explicit `BufferId`, canonical-path, expected-revision, exact-match, and save validation; creation retains no-overwrite validation. Fresh main-update preparation repeats these checks before execution.
 - Active-buffer UI commands are not unattended editing APIs.
-- No arbitrary shell/process execution in the initial agent.
+- Bounded local build/test commands run through `CommandExecutor` with finite timeouts, secret-safe environment, process-group cancellation, and bounded output; unbounded interactive/background shell work is not supported.
 - No automatic LSP workspace edits or Git mutations.
 - Tool results and model text are data, never implicit commands to Eggplant.
 - Ordinary editing remains usable when no provider is configured or a run fails.
@@ -376,7 +376,7 @@ See [Agent tools](agent-tools.md) for registry, path, result, revision, host-bou
 - General plugin/extension hosts or third-party native tool loading.
 - Sub-agents, plan mode, autonomous background agents, or multi-session orchestration.
 - Conversation branching, forking, and session trees; initial versions keep strictly linear sessions.
-- Arbitrary shell commands, browser automation, or credential tools.
+- Unbounded interactive/background shell commands, browser automation, or credential tools.
 - Full Markdown/LSP completion UI inside the prompt.
 - Automatic commit, reset, branch, merge, or history mutation.
 - Bypassing auto-save, dirty-buffer, UTF-8, path, or revision invariants.

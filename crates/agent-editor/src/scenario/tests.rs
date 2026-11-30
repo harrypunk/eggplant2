@@ -136,6 +136,109 @@ async fn cancelled_scenario_never_contacts_the_provider() {
 }
 
 #[tokio::test]
+async fn public_script_runs_mock_package_build_and_preserves_warning_output() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("package.json"),
+        r#"{"scripts":{"build":"printf 'partialPrefetching warning'"}}"#,
+    )
+    .unwrap();
+    let scenario = AgentScenario::new(directory.path().to_path_buf()).unwrap();
+
+    let report = scenario
+        .run(
+            "verify the mock package build",
+            ScenarioScript::new(vec![
+                ScenarioRound::tool_call(ToolCall {
+                    id: "bash-1".to_string(),
+                    name: "bash".to_string(),
+                    arguments: serde_json::json!({"command":"printf 'partialPrefetching warning'"})
+                        .to_string(),
+                }),
+                ScenarioRound::answer("warning confirmed"),
+            ])
+            .provider(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(report.run.unwrap().status, RunStatus::Complete);
+    let result = report.tool_events[0].result().unwrap();
+    assert_eq!(result.status, eggplant_agent::ToolResultStatus::Success);
+    assert_eq!(result.content, "partialPrefetching warning");
+}
+
+#[tokio::test]
+async fn public_script_preserves_nonzero_build_output() {
+    let directory = tempfile::tempdir().unwrap();
+    let scenario = AgentScenario::new(directory.path().to_path_buf()).unwrap();
+
+    let report = scenario
+        .run(
+            "verify a failing build",
+            ScenarioScript::new(vec![
+                ScenarioRound::tool_call(ToolCall {
+                    id: "bash-1".to_string(),
+                    name: "bash".to_string(),
+                    arguments:
+                        serde_json::json!({"command":"printf 'configuration warning'; exit 7"})
+                            .to_string(),
+                }),
+                ScenarioRound::answer("build failed with output"),
+            ])
+            .provider(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(report.run.unwrap().status, RunStatus::Complete);
+    let result = report.tool_events[0].result().unwrap();
+    assert_eq!(result.status, eggplant_agent::ToolResultStatus::Error);
+    assert!(result.content.contains("configuration warning"));
+    assert!(result.content.contains("code 7"));
+}
+
+#[tokio::test]
+async fn cancelled_build_does_not_resume_or_mutate() {
+    let directory = tempfile::tempdir().unwrap();
+    let scenario = AgentScenario::new(directory.path().to_path_buf()).unwrap();
+    let cancellation = scenario.cancellation_token();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        cancellation.cancel();
+    });
+
+    let report = scenario
+        .run(
+            "cancel a slow build",
+            ScenarioScript::new(vec![
+                ScenarioRound::tool_call(ToolCall {
+                    id: "bash-1".to_string(),
+                    name: "bash".to_string(),
+                    arguments: serde_json::json!({"command":"sleep 5"}).to_string(),
+                }),
+                ScenarioRound::answer("must not resume"),
+            ])
+            .provider(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(report.run.unwrap().status, RunStatus::Cancelled);
+    assert_eq!(
+        report.tool_events[0].result().unwrap().status,
+        eggplant_agent::ToolResultStatus::Cancelled
+    );
+    assert!(report.changes.is_empty());
+    assert!(
+        !report
+            .events
+            .iter()
+            .any(|event| matches!(event, AgentEvent::TextDelta(text) if text == "must not resume"))
+    );
+}
+
+#[tokio::test]
 async fn public_script_drives_dependency_search_without_network() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(directory.path().join("node_modules/next/dist/docs")).unwrap();

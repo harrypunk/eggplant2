@@ -61,11 +61,17 @@ fn standard_descriptors_drive_shared_and_exclusive_round_policy() {
         .iter()
         .map(|descriptor| descriptor.id.as_str())
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(ids, ["create", "edit", "grep", "read", "write"].into());
+    assert_eq!(
+        ids,
+        ["bash", "create", "edit", "grep", "read", "write"].into()
+    );
     assert!(
         descriptors
             .iter()
-            .filter(|descriptor| matches!(descriptor.id.as_str(), "write" | "edit" | "create"))
+            .filter(|descriptor| matches!(
+                descriptor.id.as_str(),
+                "write" | "edit" | "create" | "bash"
+            ))
             .all(|descriptor| descriptor.concurrency == ToolConcurrency::Exclusive)
     );
     assert!(registry.validate_round(&[call("edit-1", "edit")]).is_ok());

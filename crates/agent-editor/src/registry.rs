@@ -2,7 +2,9 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use eggplant_agent::{ToolCall, ToolConcurrency, ToolDescriptor, ToolId, ToolResult};
 
-use super::{AgentChange, GrepTool, ReadTool, ToolContext, ToolRoundError, host::AgentHost};
+use super::{
+    AgentChange, GrepTool, ReadTool, ShellTool, ToolContext, ToolRoundError, host::AgentHost,
+};
 
 #[derive(Debug)]
 pub struct ToolOutcome {
@@ -40,6 +42,15 @@ pub trait AgentTool: std::fmt::Debug + Send + Sync {
     fn descriptor(&self) -> &ToolDescriptor;
 
     fn prepare(&self, call: &ToolCall, context: &ToolContext) -> Result<PreparedTool, ToolResult>;
+
+    fn prepare_with_cancellation(
+        &self,
+        call: &ToolCall,
+        context: &ToolContext,
+        _cancellation: eggplant_agent::CancellationToken,
+    ) -> Result<PreparedTool, ToolResult> {
+        self.prepare(call, context)
+    }
 }
 
 impl<T: super::ImmediateTool> AgentTool for T {
@@ -111,6 +122,7 @@ impl ToolRegistry {
         Self::new([
             Arc::new(ReadTool::new()) as Arc<dyn AgentTool>,
             Arc::new(GrepTool::new()) as Arc<dyn AgentTool>,
+            Arc::new(ShellTool::new()) as Arc<dyn AgentTool>,
             Arc::new(super::write::ExactReplacement::new()) as Arc<dyn AgentTool>,
             Arc::new(super::write::FullFileWrite::new()) as Arc<dyn AgentTool>,
             Arc::new(super::create::FileCreation::new()) as Arc<dyn AgentTool>,
@@ -151,6 +163,15 @@ impl ToolRegistry {
     }
 
     pub fn prepare(&self, call: &ToolCall, context: &ToolContext) -> PreparedTool {
+        self.prepare_with_cancellation(call, context, eggplant_agent::CancellationToken::default())
+    }
+
+    pub fn prepare_with_cancellation(
+        &self,
+        call: &ToolCall,
+        context: &ToolContext,
+        cancellation: eggplant_agent::CancellationToken,
+    ) -> PreparedTool {
         if call.arguments.len() > self.max_argument_bytes {
             return PreparedTool::Immediate(super::tools::error(
                 call,
@@ -166,7 +187,10 @@ impl ToolRegistry {
                         format!("unknown tool `{}`", call.name),
                     ))
                 },
-                |tool| match (tool.prepare(call, context), tool.descriptor().concurrency) {
+                |tool| match (
+                    tool.prepare_with_cancellation(call, context, cancellation),
+                    tool.descriptor().concurrency,
+                ) {
                     (Ok(PreparedTool::MainThread(_)), ToolConcurrency::Shared) => {
                         PreparedTool::Immediate(super::tools::error(
                             call,
@@ -193,6 +217,18 @@ impl super::AgentToolRuntime for ToolRegistry {
 
     fn prepare(&self, call: &ToolCall, context: &ToolContext) -> super::ToolPreparation {
         match ToolRegistry::prepare(self, call, context) {
+            PreparedTool::Immediate(result) => super::ToolPreparation::Immediate(result),
+            PreparedTool::MainThread(_) => super::ToolPreparation::MainThread,
+        }
+    }
+
+    fn prepare_with_cancellation(
+        &self,
+        call: &ToolCall,
+        context: &ToolContext,
+        cancellation: eggplant_agent::CancellationToken,
+    ) -> super::ToolPreparation {
+        match ToolRegistry::prepare_with_cancellation(self, call, context, cancellation) {
             PreparedTool::Immediate(result) => super::ToolPreparation::Immediate(result),
             PreparedTool::MainThread(_) => super::ToolPreparation::MainThread,
         }

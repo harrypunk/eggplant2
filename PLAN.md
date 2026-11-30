@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10–M19 are complete; M20 targets bounded Agent command execution and M21 targets atomic, collapsed paste composition.
+Current baseline: M10–M20 are complete; bounded command execution and portable verification scenarios are proven. M21 targets atomic, collapsed paste composition.
 
 ## Purpose
 
@@ -838,29 +838,29 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 20: Bounded Agent command execution
 
-**Status: proposed check/fix.** A project may require `bun run build` or an equivalent local command to expose actual warnings and verify a fix. The current Agent can only inspect files and repeatedly tells the user it has no terminal tool. File inspection remains necessary, but it is not a substitute for running a bounded verification command.
+**Status: complete.** `CommandExecutor`, local process-group execution, the exclusive `bash` tool, and public mock-build scenarios are implemented and tested.
 
 **Goal:** execute a small local build/test command with explicit exit status, timeout, cancellation, environment, and output limits. Preserve the existing editor and tool safety model; do not add an unrestricted persistent shell.
 
 #### M20.1 — Executor and result contract
 
-- [ ] Define a portable mock-project regression where a package script emits the configuration warnings needed for diagnosis. Prove the current tool registry cannot execute it, then run the same script through the new executor without requiring Bun, npm, network, SQLite, or machine-local history.
-- [ ] Add provider-neutral `CommandRequest`/`CommandResult` values: command, fixed workspace root, optional timeout, exit code/status, cancellation, timeout, truncation, and bounded combined stdout/stderr. Define a consumer-sized `CommandExecutor` port with a production local-process adapter and small fakes for lifecycle tests.
-- [ ] Make execution policy explicit: no caller-selected working directory or interactive stdin, a finite default timeout and maximum, bounded output, and no detached/background process left running. Nonzero exits are honest tool errors with output retained, not false success or hidden failures.
-- [ ] Keep the execution context composition backward-compatible where practical, but supply the active run's `CancellationToken` to the executor. Do not pretend the existing synchronous `ImmediateTool` contract is sufficient for an unbounded process wait.
+- [x] Define a portable mock-project regression where a package script emits the configuration warnings needed for diagnosis. Prove the current tool registry cannot execute it, then run the same script through the new executor without requiring Bun, npm, network, SQLite, or machine-local history.
+- [x] Add provider-neutral `CommandRequest`/`CommandResult` values: command, fixed workspace root, optional timeout, exit code/status, cancellation, timeout, truncation, and bounded combined stdout/stderr. Define a consumer-sized `CommandExecutor` port with a production local-process adapter and small fakes for lifecycle tests.
+- [x] Make execution policy explicit: no caller-selected working directory or interactive stdin, a finite default timeout and maximum, bounded output, and no detached/background process left running. Nonzero exits are honest tool errors with output retained, not false success or hidden failures.
+- [x] Keep the execution context composition backward-compatible where practical, but supply the active run's `CancellationToken` to the executor. Do not pretend the existing synchronous `ImmediateTool` contract is sufficient for an unbounded process wait.
 
 #### M20.2 — Safe production execution and tool adapter
 
-- [ ] Run process waits off the main update thread and kill the whole process group on cancellation/timeout. Cover spawn failure, early cancellation, late output, descendants, and process reaping without leaking handles or blocking the terminal.
-- [ ] Use a bounded environment policy: preserve only required locale/path/runtime values, never forward provider credentials or session secrets, and do not expose secrets in results or logs.
-- [ ] Register one exclusive shell/bash tool through `ToolRegistry`, with descriptor guidelines for build/test verification and output limits. Exclusive rounds prevent concurrent editor mutations; no keyword allowlist or fabricated command-success classifier is introduced.
-- [ ] Preserve output as data: combined output is bounded and truncation is explicit. Distinct exit, timeout, cancellation, and spawn/IO failures produce actionable results without automatic retry or mutation replay.
+- [x] Run process waits off the main update thread and kill the whole process group on cancellation/timeout. Cover spawn failure, early cancellation, late output, descendants, and process reaping without leaking handles or blocking the terminal.
+- [x] Use a bounded environment policy: preserve only required locale/path/runtime values, never forward provider credentials or session secrets, and do not expose secrets in results or logs.
+- [x] Register one exclusive shell/bash tool through `ToolRegistry`, with descriptor guidelines for build/test verification and output limits. Exclusive rounds prevent concurrent editor mutations; no keyword allowlist or fabricated command-success classifier is introduced.
+- [x] Preserve output as data: combined output is bounded and truncation is explicit. Distinct exit, timeout, cancellation, and spawn/IO failures produce actionable results without automatic retry or mutation replay.
 
 #### M20.3 — Lifecycle and project verification
 
-- [ ] Use fake executors for request/result mapping and real `/bin/sh` integration for output, nonzero exit, timeout, cancellation, process-group cleanup, and truncation. Tests must not require Bun or other language runtimes.
-- [ ] Add a public headless scenario that runs a mock package build, captures its warning, then uses the evidence in the next provider round. Cover success, warning/nonzero output, and cancellation without a follow-up mutation.
-- [ ] Run the complete workspace suite, Clippy, formatting, and M17 scenarios. Update `docs/agent-tools.md`, `docs/agent.md`, `docs/agent-debug.md`, and `docs/smoke-test.md`; remove shell execution from deferred-tool lists only after the bounded contract is proven.
+- [x] Use fake executors for request/result mapping and real `/bin/sh` integration for output, nonzero exit, timeout, cancellation, process-group cleanup, and truncation. Tests must not require Bun or other language runtimes.
+- [x] Add a public headless scenario that runs a mock package build, captures its warning, then uses the evidence in the next provider round. Cover success, warning/nonzero output, and cancellation without a follow-up mutation.
+- [x] Run the complete workspace suite, Clippy, formatting, and M17 scenarios. Update `docs/agent-tools.md`, `docs/agent.md`, `docs/agent-debug.md`, and `docs/smoke-test.md`; remove shell execution from deferred-tool lists only after the bounded contract is proven.
 
 **M20 exit criteria:** the Agent can run a bounded local build/test command and use actual output to diagnose a project, with finite execution time, honest exit status, secret-safe environment, bounded output, and proven cancellation/process cleanup.
 

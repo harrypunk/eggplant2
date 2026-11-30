@@ -65,11 +65,13 @@ name = "app"
 version = "2.0.0"
 dependencies = [
  "editor",
+ "eggplant-agent",
  "globset",
  "grep-matcher",
  "grep-regex",
  "grep-searcher",
  "ignore",
+ "libc",
  "serde",
  "serde_json",
  "tempfile",

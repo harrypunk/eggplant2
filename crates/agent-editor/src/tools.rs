@@ -5,7 +5,7 @@ use std::{
 };
 
 use editor::read_text_file_bounded;
-use eggplant_agent::{ToolCall, ToolDescriptor, ToolResult, ToolResultStatus};
+use eggplant_agent::{CancellationToken, ToolCall, ToolDescriptor, ToolResult, ToolResultStatus};
 use serde::Deserialize;
 
 use super::{BufferContext, ToolContext};
@@ -47,6 +47,14 @@ impl std::error::Error for ToolRoundError {}
 pub trait AgentToolRuntime: std::fmt::Debug + Send + Sync {
     fn validate_round(&self, calls: &[ToolCall]) -> Result<(), ToolRoundError>;
     fn prepare(&self, call: &ToolCall, context: &ToolContext) -> ToolPreparation;
+    fn prepare_with_cancellation(
+        &self,
+        call: &ToolCall,
+        context: &ToolContext,
+        _cancellation: CancellationToken,
+    ) -> ToolPreparation {
+        self.prepare(call, context)
+    }
 }
 
 /// A tool that completes without editor main-thread access.

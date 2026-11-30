@@ -144,6 +144,10 @@ impl AgentScenario {
         match requested {
             Some(ScenarioAction::Tool(call)) => self.execute(run_id, call).await,
             Some(ScenarioAction::Continue) => self.resume(run_id),
+            None if self.cancellation.is_cancelled() && self.runtime.session().is_running() => {
+                self.runtime.session_mut().cancel();
+                Ok(None)
+            }
             None if self.runtime.session().is_running() => Err(ScenarioError(format!(
                 "run {} stalled without a tool handoff or terminal event",
                 run_id.0

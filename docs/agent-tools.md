@@ -1,6 +1,6 @@
 # Agent tools
 
-Status: bounded `read` and `grep`, revision-safe exact-text `edit` and full-file `write`, plus no-overwrite `create` are implemented through provider tool calls. All five execute automatically without built-in approval prompts; broader mutations remain deferred.
+Status: bounded `read` and `grep`, revision-safe exact-text `edit` and full-file `write`, no-overwrite `create`, and bounded local `bash` are implemented through provider tool calls. All six execute automatically without built-in approval prompts; broader mutations remain deferred.
 
 The model sees small, stable tools. Eggplant owns validation and execution. Tools reuse existing capabilities where those capabilities already enforce the required invariant, and introduce a narrow adapter where an agent-safe precondition is missing.
 
@@ -40,7 +40,7 @@ There is no separate approval payload, pending approval state, or approval-only 
 
 The independently publishable `eggplant-agent` crate defines provider-neutral `ToolId`, `ToolDescriptor`, and `ToolConcurrency::{Shared, Exclusive}`. Each descriptor contains an ID, description, JSON Schema `parameters` value, and concurrency. Optional prompt summaries/guidelines let the active tool contribute usage policy to the provider-neutral system instructions without hardcoding IDs in an adapter. The schema tells providers what arguments to emit; each Rust tool still parses and validates its own arguments before execution.
 
-The production composition constructs one standard application `ToolRegistry` whose single registration list contains `ReadTool`, `GrepTool`, `ExactReplacement`, `FullFileWrite`, and `FileCreation`. Registration rejects duplicate or empty tool IDs and empty descriptions. Typed round validation distinguishes malformed calls from an `Exclusive` tool appearing with any other call. `edit`, `write`, and `create` are exclusive; `read` and `grep` are shared. Malformed rounds remain terminal; exclusive batches return corrective results without executing their mutations.
+The production composition constructs one standard application `ToolRegistry` whose single registration list contains `ReadTool`, `GrepTool`, `ExactReplacement`, `FullFileWrite`, `FileCreation`, and `ShellTool`. Registration rejects duplicate or empty tool IDs and empty descriptions. Typed round validation distinguishes malformed calls from an `Exclusive` tool appearing with any other call. `edit`, `write`, `create`, and `bash` are exclusive; `read` and `grep` are shared. Malformed rounds remain terminal; exclusive batches return corrective results without executing their mutations.
 
 That registry is the only tool dispatch boundary. Neither the application run engine nor the immediate tool implementations select behavior through tool-name `match` arms: `ToolRegistry::prepare` looks up the `ToolId`, invokes its `AgentTool`, and returns an error result for an unknown ID. `ToolRegistry::descriptors` feeds `AgentState::tool_descriptors()` for provider composition, while that same registry prepares every execution, so declaration and behavior cannot silently diverge.
 
@@ -151,9 +151,19 @@ There is no approval step in this sequence: no `y`/`n` handling, mutation-specif
 
 Where existing “write” functionality is filesystem-oriented rather than revision-aware editing, add the narrow editor adapter instead of forcing the agent through an unsafe API.
 
+## `bash` (bounded verification)
+
+`bash` runs one local `/bin/sh -lc` command in the fixed workspace for build/test verification. `CommandRequest`/`CommandResult` and the consumer-sized `CommandExecutor` port keep the tool adapter independent from process management. `LocalCommandExecutor` owns process groups, output readers, environment, timeouts, and cleanup; headless tests can inject small fakes.
+
+- Commands have a 30-second default timeout and a 120-second maximum, no caller-selected working directory, no interactive stdin, and no supported detached/background mode.
+- Cancellation and timeout kill the process group and reap output readers. The active run's `CancellationToken` reaches the executor through default-compatible preparation hooks; other tools retain their existing behavior.
+- Environment uses a small locale/path/runtime allowlist and never forwards provider credentials or session secrets.
+- Combined stdout/stderr is capped at 50 KiB and truncation is explicit. Success, nonzero exit, timeout, cancellation, spawn failure, and I/O failure remain distinct; nonzero output is retained and no mutation is replayed automatically.
+- `bash` is exclusive so shell mutations cannot race another tool call in the same round. Use actual build/test evidence instead of claiming success from source inspection alone.
+
 ## Automatic execution model
 
-Following Pi core's lack of built-in tool approval prompts, `read`/`grep` and `edit`/`write`/`create` execute automatically after validation. Eggplant has no per-call or session approval setting, `y`/`n` approval keys, approval modal, pending approval state, or approval-only diff. Automatic execution does not relax canonical workspace paths, `BufferId`/revision/exact-match checks, no-overwrite creation, exclusive-round rules, fresh main-update validation, save ordering, or cancellation.
+Following Pi core's lack of built-in tool approval prompts, `read`/`grep` and `edit`/`write`/`create`/`bash` execute automatically after validation. Eggplant has no per-call or session approval setting, `y`/`n` approval keys, approval modal, pending approval state, or approval-only diff. Automatic execution does not relax canonical workspace paths, `BufferId`/revision/exact-match checks, no-overwrite creation, exclusive-round rules, fresh main-update validation, save ordering, or cancellation.
 
 Validation and execution failures produce honest error results; cancellation remains explicit. `ToolResultStatus::Rejected` is retained only for historical/storage compatibility; new executions never produce it. Legacy `waiting_for_approval` storage rows restore as cancelled rather than as active continuations.
 
@@ -223,7 +233,7 @@ Workspace grep uses the shared ignore policy and sorted path traversal. It proce
 
 The following require separate review and should not appear as accepted no-ops in the first tool registry:
 
-- Arbitrary shell/process execution.
+- Unbounded, interactive, detached, or persistent shell/process execution.
 - Delete/rename/copy operations.
 - Multi-file patches and automatic LSP workspace edits.
 - Git stage/commit/reset/branch/merge operations.
