@@ -15,8 +15,8 @@ pub struct AgentPrompt {
 }
 
 impl AgentPrompt {
-    pub fn value(&self) -> &str {
-        self.input.value()
+    pub fn expanded_value(&self) -> String {
+        self.input.expanded_value()
     }
 
     pub fn input(&self) -> &TextInput {
@@ -110,7 +110,7 @@ impl AgentPrompt {
 
     #[cfg(test)]
     pub fn submission_text(&self) -> Option<String> {
-        let prompt = self.input.trim().to_string();
+        let prompt = self.input.expanded_value().trim().to_string();
         (!prompt.is_empty()).then_some(prompt)
     }
 
@@ -129,7 +129,7 @@ mod tests {
     fn cursor_movement_and_noop_backspace_preserve_prompt_policy() {
         let mut prompt = AgentPrompt::default();
         prompt.backspace();
-        assert_eq!(prompt.value(), "");
+        assert_eq!(prompt.input.value(), "");
 
         prompt.set_value("/");
         assert!(prompt.quick_fill(PromptCommandMovement::Next));
@@ -147,9 +147,9 @@ mod tests {
             prompt.submission_text().as_deref(),
             Some("explain @main.rs")
         );
-        assert_eq!(prompt.value(), "explain @main.rs");
+        assert_eq!(prompt.input.value(), "explain @main.rs");
         prompt.complete_submission();
-        assert_eq!(prompt.value(), "");
+        assert_eq!(prompt.input.value(), "");
         assert!(prompt.submission_text().is_none());
     }
 }

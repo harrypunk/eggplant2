@@ -79,7 +79,8 @@ impl Submission {
         if context.submission_surface().is_none() {
             return Self::Inactive;
         }
-        let prompt = context.ui().prompt().trim();
+        let prompt = context.ui().prompt();
+        let prompt = prompt.trim();
         if prompt.starts_with('/') {
             return match super::submission(prompt, context.ui().command_state().selected()) {
                 Some(Ok(invocation)) => Self::Command(invocation),

@@ -147,7 +147,7 @@ fn prompt_commands(model: &Model, surface: AgentSurface) -> Option<Vec<super::Pr
     super::surface::prompt_active(model)
         .filter(|active| *active == surface)
         .filter(|_| !model.agent.file_references_active())
-        .and_then(|_| model.agent.command_state().commands(model.agent.prompt()))
+        .and_then(|_| model.agent.command_state().commands(&model.agent.prompt()))
 }
 
 fn prompt_references(model: &Model, surface: AgentSurface) -> Option<AgentReferenceProps> {

@@ -20,6 +20,7 @@ pub enum TextCursorMovement {
 pub enum TextInputEvent {
     Insert(char),
     Paste(String),
+    TogglePaste,
     DeleteBackward,
     DeleteToLineStart,
     Cursor(TextCursorMovement),
@@ -29,6 +30,7 @@ pub enum TextInputEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextInputChange {
     content_changed: bool,
+    rejected: bool,
 }
 
 impl TextInputChange {
@@ -36,18 +38,87 @@ impl TextInputChange {
         self.content_changed
     }
 
+    pub fn rejected(self) -> bool {
+        self.rejected
+    }
+
     fn cursor_moved() -> Self {
         Self {
             content_changed: false,
+            rejected: false,
         }
     }
 
     fn text_changed() -> Self {
         Self {
             content_changed: true,
+            rejected: false,
+        }
+    }
+
+    fn rejected_result() -> Self {
+        Self {
+            content_changed: false,
+            rejected: true,
         }
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PasteRecord {
+    id: u64,
+    content: String,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct PasteRegistry {
+    next_id: u64,
+    records: std::collections::BTreeMap<u64, PasteRecord>,
+    expanded: std::collections::BTreeSet<u64>,
+}
+
+impl PasteRegistry {
+    fn register(&mut self, content: String) -> Option<PasteRecord> {
+        if content.len() > MAX_PASTE_BYTES {
+            return None;
+        }
+        self.next_id += 1;
+        let record = PasteRecord {
+            id: self.next_id,
+            content,
+        };
+        self.records.insert(record.id, record.clone());
+        Some(record)
+    }
+
+    fn is_expanded(&self, id: u64) -> bool {
+        self.expanded.contains(&id)
+    }
+
+    fn toggle_latest(&mut self) -> bool {
+        let Some(id) = self.records.keys().next_back().copied() else {
+            return false;
+        };
+        if !self.expanded.remove(&id) {
+            self.expanded.insert(id);
+        }
+        true
+    }
+
+    fn marker(record: &PasteRecord) -> String {
+        let lines = record.content.split('\n').count();
+        let characters = record.content.chars().count();
+        if lines > LARGE_PASTE_LINES {
+            format!("[paste #{} +{lines} lines]", record.id)
+        } else {
+            format!("[paste #{} {characters} chars]", record.id)
+        }
+    }
+}
+
+const LARGE_PASTE_LINES: usize = 10;
+const LARGE_PASTE_CHARACTERS: usize = 1000;
+const MAX_PASTE_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 struct TextCursor {
@@ -125,6 +196,8 @@ fn normalize_paste(text: &str) -> String {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct TextInput {
     value: String,
+    display: String,
+    pastes: PasteRegistry,
     cursor: TextCursor,
 }
 
@@ -132,11 +205,29 @@ impl TextInput {
     pub fn new(value: impl Into<String>) -> Self {
         let value = value.into();
         let cursor = TextCursor::end(&value);
-        Self { value, cursor }
+        Self {
+            display: value.clone(),
+            value,
+            pastes: PasteRegistry::default(),
+            cursor,
+        }
     }
 
+    #[expect(
+        clippy::misnamed_getters,
+        reason = "The value is the current display projection, including expanded paste content"
+    )]
     pub fn value(&self) -> &str {
-        &self.value
+        &self.display
+    }
+
+    pub fn expanded_value(&self) -> String {
+        self.pastes
+            .records
+            .values()
+            .fold(self.value.clone(), |text, record| {
+                text.replace(&PasteRegistry::marker(record), &record.content)
+            })
     }
 
     pub fn set_value(&mut self, value: impl Into<String>) {
@@ -161,6 +252,73 @@ impl TextInput {
         self.cursor = TextCursor {
             offset: self.value[..cursor_byte].chars().count(),
         };
+        self.collapse_all();
+        true
+    }
+
+    fn refresh_display(&mut self) {
+        self.display = self.value.clone();
+        for record in self.pastes.records.values() {
+            if self.pastes.is_expanded(record.id) {
+                self.display = self
+                    .display
+                    .replace(&PasteRegistry::marker(record), &record.content);
+            }
+        }
+    }
+
+    fn collapse_all(&mut self) {
+        self.pastes.expanded.clear();
+        self.refresh_display();
+    }
+
+    fn paste(&mut self, text: &str) -> TextInputChange {
+        let text = normalize_paste(text);
+        if text.len() > MAX_PASTE_BYTES {
+            return TextInputChange::rejected_result();
+        }
+        let lines = text.split('\n').count();
+        let characters = text.chars().count();
+        if lines > LARGE_PASTE_LINES || characters > LARGE_PASTE_CHARACTERS {
+            let Some(record) = self.pastes.register(text) else {
+                return TextInputChange::rejected_result();
+            };
+            self.insert_str(&PasteRegistry::marker(&record));
+        } else {
+            self.insert_str(&text);
+        }
+        TextInputChange::text_changed()
+    }
+
+    fn toggle_paste(&mut self) -> TextInputChange {
+        if self.pastes.toggle_latest() {
+            self.refresh_display();
+            self.cursor = TextCursor::end(&self.display);
+        }
+        TextInputChange::cursor_moved()
+    }
+
+    fn delete_collapsed_paste(&mut self) -> bool {
+        let cursor = self.cursor_byte();
+        let Some(record) = self
+            .pastes
+            .records
+            .values()
+            .find(|record| {
+                !self.pastes.is_expanded(record.id)
+                    && self.value[..cursor].ends_with(&PasteRegistry::marker(record))
+            })
+            .cloned()
+        else {
+            return false;
+        };
+        let start = cursor - PasteRegistry::marker(&record).len();
+        self.value.replace_range(start..cursor, "");
+        self.pastes.records.remove(&record.id);
+        self.cursor = TextCursor {
+            offset: self.value[..start].chars().count(),
+        };
+        self.refresh_display();
         true
     }
 
@@ -170,6 +328,7 @@ impl TextInput {
 
     pub fn insert(&mut self, character: char) {
         self.cursor = self.cursor.insert(&mut self.value, character);
+        self.refresh_display();
     }
 
     pub fn insert_str(&mut self, text: &str) {
@@ -178,9 +337,13 @@ impl TextInput {
     }
 
     pub fn backspace(&mut self) -> bool {
+        if self.delete_collapsed_paste() {
+            return true;
+        }
         match self.cursor.backspace(&mut self.value) {
             Some(cursor) => {
                 self.cursor = cursor;
+                self.refresh_display();
                 true
             }
             None => false,
@@ -191,6 +354,7 @@ impl TextInput {
         match self.cursor.delete_to_line_start(&mut self.value) {
             Some(cursor) => {
                 self.cursor = cursor;
+                self.refresh_display();
                 true
             }
             None => false,
@@ -199,10 +363,8 @@ impl TextInput {
 
     pub fn handle_event(&mut self, event: TextInputEvent) -> TextInputChange {
         match event {
-            TextInputEvent::Paste(text) => {
-                self.insert_str(&normalize_paste(&text));
-                TextInputChange::text_changed()
-            }
+            TextInputEvent::Paste(text) => self.paste(&text),
+            TextInputEvent::TogglePaste => self.toggle_paste(),
             TextInputEvent::Insert(character) => {
                 self.insert(character);
                 TextInputChange::text_changed()
@@ -585,5 +747,35 @@ mod tests {
         assert!(change.content_changed());
         assert_eq!(input.value(), "ab\nc界");
         assert_eq!(input.cursor_byte(), input.value().len());
+    }
+
+    #[test]
+    fn large_paste_collapses_expands_and_deletes_as_one_unit() {
+        let source = (1..=12)
+            .map(|line| format!("line {line}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut input = TextInput::default();
+        input.handle_event(TextInputEvent::Paste(source.clone()));
+        assert_eq!(input.value(), "[paste #1 +12 lines]");
+        assert_eq!(input.expanded_value(), source);
+
+        input.handle_event(TextInputEvent::TogglePaste);
+        assert_eq!(input.value(), source);
+        input.handle_event(TextInputEvent::TogglePaste);
+        assert_eq!(input.value(), "[paste #1 +12 lines]");
+        assert!(input.backspace());
+        assert_eq!(input.value(), "");
+        assert_eq!(input.expanded_value(), "");
+    }
+
+    #[test]
+    fn oversized_paste_is_rejected_without_changing_the_draft() {
+        let mut input = TextInput::new("draft");
+        let change = input.handle_event(TextInputEvent::Paste("x".repeat(MAX_PASTE_BYTES + 1)));
+
+        assert!(change.rejected());
+        assert!(!change.content_changed());
+        assert_eq!(input.value(), "draft");
     }
 }

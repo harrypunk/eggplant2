@@ -74,7 +74,7 @@ impl AgentState {
         self.ui.reduce(action);
     }
 
-    pub fn prompt(&self) -> &str {
+    pub fn prompt(&self) -> String {
         self.ui.prompt()
     }
 

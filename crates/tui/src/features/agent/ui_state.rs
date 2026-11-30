@@ -106,8 +106,8 @@ impl AgentUiState {
         }
     }
 
-    pub fn prompt(&self) -> &str {
-        self.prompt.value()
+    pub fn prompt(&self) -> String {
+        self.prompt.expanded_value()
     }
 
     pub fn prompt_state(&self) -> &TextInput {
@@ -238,6 +238,19 @@ impl AgentUiState {
 mod tests {
     use super::*;
     use crate::agent::AgentRuntime;
+
+    #[test]
+    fn collapsed_paste_uses_display_for_views_and_full_text_for_submission() {
+        let source = (1..=12)
+            .map(|line| format!("line {line}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut state = AgentUiState::default();
+        state.handle_input_event(TextInputEvent::Paste(source.clone()));
+
+        assert_eq!(state.prompt_state().value(), "[paste #1 +12 lines]");
+        assert_eq!(state.prompt(), source);
+    }
 
     #[test]
     fn run_started_reduces_only_the_active_transcript() {

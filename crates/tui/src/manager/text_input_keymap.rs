@@ -25,6 +25,9 @@ impl TextInputKeymap for TerminalTextInputKeymap {
             (KeyCode::Left, _) => Some(TextInputEvent::Cursor(TextCursorMovement::Left)),
             (KeyCode::Right, _) => Some(TextInputEvent::Cursor(TextCursorMovement::Right)),
             (KeyCode::Backspace, _) => Some(TextInputEvent::DeleteBackward),
+            (KeyCode::Char('o'), modifiers) if modifiers == KeyModifiers::CONTROL => {
+                Some(TextInputEvent::TogglePaste)
+            }
             (KeyCode::Char('a'), modifiers) if modifiers == KeyModifiers::CONTROL => {
                 Some(TextInputEvent::Cursor(TextCursorMovement::LineStart))
             }
@@ -96,6 +99,10 @@ mod tests {
             let chord = KeyChord::new(KeyCode::Char(character), KeyModifiers::CONTROL);
             assert_eq!(keymap.resolve(chord), Some(expected));
         }
+        assert_eq!(
+            keymap.resolve(KeyChord::new(KeyCode::Char('o'), KeyModifiers::CONTROL)),
+            Some(TextInputEvent::TogglePaste)
+        );
         assert_eq!(
             keymap.resolve(KeyChord::new(KeyCode::Char('a'), KeyModifiers::NONE)),
             Some(TextInputEvent::Insert('a'))
