@@ -1,5 +1,6 @@
 [package]
 name = "eggplant"
+default-run = "eggplant"
 version.workspace = true
 edition.workspace = true
 description = "Eggplant terminal editor executable and concrete infrastructure composition"
