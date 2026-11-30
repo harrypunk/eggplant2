@@ -7,6 +7,9 @@ use std::{
 
 use ignore::WalkBuilder;
 
+mod search;
+pub use search::{WorkspaceSearchCandidates, WorkspaceTextSource};
+
 const BUILT_IN_IGNORED_NAMES: &[&str] = &[".git", "node_modules", "__pycache__"];
 
 /// Shared ignore policy for explorer, picker, search, and agent traversal.
