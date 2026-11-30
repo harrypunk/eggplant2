@@ -16,6 +16,7 @@ mod retry;
 mod run;
 mod session;
 mod thinking;
+mod timeline;
 mod tool;
 mod usage;
 
@@ -40,6 +41,7 @@ pub use retry::{
 pub use run::{AgentContinuation, AgentRun, RunId, RunStatus, SessionId};
 pub use session::{AgentSession, SessionRestoreError, SessionSnapshot};
 pub use thinking::{ThinkingId, ThinkingOption};
+pub use timeline::{AgentTimelineEntry, agent_timeline};
 pub use tool::{
     ToolCall, ToolConcurrency, ToolDescriptor, ToolEvent, ToolExecutionState, ToolId, ToolResult,
     ToolResultStatus,

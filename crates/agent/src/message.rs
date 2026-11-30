@@ -74,6 +74,8 @@ pub struct ChatMessage {
     /// Answer text for assistant messages; original text for user messages.
     pub text: String,
     pub(crate) parts: Vec<MessagePart>,
+    pub(crate) sequence: u64,
+    pub(crate) part_sequences: Vec<u64>,
 }
 
 impl ChatMessage {
@@ -98,6 +100,7 @@ impl ChatMessage {
         let mut message = Self::restored(role, run_id, text);
         if let Some(error) = error {
             message.parts.push(MessagePart::Error(error));
+            message.part_sequences.push(0);
         }
         message
     }
@@ -110,11 +113,14 @@ impl ChatMessage {
             }
             MessageRole::User | MessageRole::Assistant => Vec::new(),
         };
+        let part_sequences = vec![0; parts.len()];
         Self {
             role,
             run_id,
             text,
             parts,
+            sequence: 0,
+            part_sequences,
         }
     }
 }

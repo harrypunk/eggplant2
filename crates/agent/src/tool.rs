@@ -107,16 +107,18 @@ pub struct ToolEvent {
     pub call_id: String,
     pub name: String,
     pub arguments: String,
+    pub(crate) sequence: u64,
     state: ToolExecutionState,
 }
 
 impl ToolEvent {
-    pub fn new(run_id: RunId, call: &ToolCall) -> Self {
+    pub fn new(run_id: RunId, call: &ToolCall, sequence: u64) -> Self {
         Self {
             run_id,
             call_id: call.id.clone(),
             name: call.name.clone(),
             arguments: call.arguments.clone(),
+            sequence,
             state: ToolExecutionState::Requested,
         }
     }
@@ -133,6 +135,7 @@ impl ToolEvent {
             call_id,
             name,
             arguments,
+            sequence: 0,
             state: result.map_or(ToolExecutionState::Requested, ToolExecutionState::Completed),
         }
     }

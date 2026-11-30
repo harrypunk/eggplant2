@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::{
     AgentRun, ChatMessage, CompactionPlan, CompactionSummary, ConversationContextPolicy,
     ConversationTurn, FullContext, MessagePart, MessageRole, ProviderMessage, RetrySchedule, RunId,
@@ -26,11 +28,13 @@ pub enum SessionRestoreError {
 pub struct AgentSession {
     id: SessionId,
     next_id: u64,
+    next_sequence: u64,
     run: Option<AgentRun>,
     messages: Vec<ChatMessage>,
     tool_events: Vec<ToolEvent>,
     compaction: Option<CompactionSummary>,
     retry_fresh_attempt: bool,
+    break_assistant_part: bool,
     usage: TokenUsage,
     latest_usage: Option<TokenUsage>,
     latest_usage_run: Option<RunId>,
@@ -65,16 +69,19 @@ impl AgentSession {
         let mut session = Self {
             id,
             next_id,
+            next_sequence: 0,
             run,
             messages: messages.into_iter().skip(message_skip).collect(),
             tool_events: tool_events.into_iter().skip(tool_skip).collect(),
             compaction,
             retry_fresh_attempt: false,
+            break_assistant_part: false,
             usage: TokenUsage::default(),
             latest_usage: None,
             latest_usage_run: None,
             retry: None,
         };
+        session.restore_timeline_sequences();
         session.restore_failure();
         Ok(session)
     }
@@ -87,13 +94,76 @@ impl AgentSession {
         else {
             return;
         };
+        let sequence = self.next_sequence();
         let message = self.ensure_assistant_message(id);
         if !message
             .parts()
             .iter()
             .any(|part| matches!(part, MessagePart::Error(_)))
         {
-            append_error(message, error);
+            append_error(message, error, sequence);
+        }
+    }
+
+    fn restore_timeline_sequences(&mut self) {
+        if !self.has_valid_timeline_sequences() {
+            self.assign_legacy_timeline_sequences();
+        }
+        self.next_sequence = self.timeline_sequences().max().unwrap_or(0);
+    }
+
+    fn next_sequence(&mut self) -> u64 {
+        self.next_sequence += 1;
+        self.next_sequence
+    }
+
+    fn timeline_sequences(&self) -> impl Iterator<Item = u64> + '_ {
+        self.messages
+            .iter()
+            .flat_map(|message| {
+                std::iter::once(message.sequence).chain(message.part_sequences.iter().copied())
+            })
+            .chain(self.tool_events.iter().map(|event| event.sequence))
+    }
+
+    fn has_valid_timeline_sequences(&self) -> bool {
+        let mut unique = BTreeSet::new();
+        self.timeline_sequences()
+            .all(|sequence| sequence > 0 && unique.insert(sequence))
+    }
+
+    /// Legacy records lack global event timing. Preserve each run's stored message order,
+    /// then append that run's tool records without inventing finer-grained timestamps.
+    fn assign_legacy_timeline_sequences(&mut self) {
+        let run_ids = self
+            .messages
+            .iter()
+            .map(|message| message.run_id)
+            .chain(self.tool_events.iter().map(|event| event.run_id))
+            .chain(self.run.iter().map(|run| run.id))
+            .collect::<BTreeSet<_>>();
+        let mut sequence = 0;
+        for run_id in run_ids {
+            for message in self
+                .messages
+                .iter_mut()
+                .filter(|message| message.run_id == run_id)
+            {
+                sequence += 1;
+                message.sequence = sequence;
+                for part_sequence in &mut message.part_sequences {
+                    sequence += 1;
+                    *part_sequence = sequence;
+                }
+            }
+            for event in self
+                .tool_events
+                .iter_mut()
+                .filter(|event| event.run_id == run_id)
+            {
+                sequence += 1;
+                event.sequence = sequence;
+            }
         }
     }
 
@@ -105,12 +175,16 @@ impl AgentSession {
         self.next_id = self.next_id.wrapping_add(1);
         self.retry = None;
         self.retry_fresh_attempt = false;
+        self.break_assistant_part = false;
         let id = RunId(self.next_id);
+        let sequence = self.next_sequence();
         self.push(ChatMessage {
             role: MessageRole::User,
             run_id: id,
             text: prompt,
             parts: Vec::new(),
+            sequence,
+            part_sequences: Vec::new(),
         });
         self.run = Some(AgentRun {
             id,
@@ -120,19 +194,47 @@ impl AgentSession {
     }
 
     pub fn append_delta(&mut self, id: RunId, delta: &str) -> bool {
+        if !self
+            .run
+            .as_ref()
+            .is_some_and(|run| run.id == id && run.status.is_running())
+        {
+            return false;
+        }
+        let force_new_part = std::mem::take(&mut self.break_assistant_part);
+        let sequence = self.next_sequence();
         let Some(message) = self.assistant_message(id) else {
             return false;
         };
         message.text.push_str(delta);
-        append_part(message, MessagePart::Answer(delta.to_string()));
+        append_part(
+            message,
+            MessagePart::Answer(delta.to_string()),
+            sequence,
+            force_new_part,
+        );
         true
     }
 
     pub fn append_thinking_delta(&mut self, id: RunId, delta: &str) -> bool {
+        if !self
+            .run
+            .as_ref()
+            .is_some_and(|run| run.id == id && run.status.is_running())
+        {
+            return false;
+        }
+        let force_new_part = std::mem::take(&mut self.break_assistant_part);
+        let sequence = self.next_sequence();
         let Some(message) = self.assistant_message(id) else {
             return false;
         };
-        append_part(message, MessagePart::Thinking(delta.to_string()));
+        append_part(
+            message,
+            MessagePart::Thinking(delta.to_string()),
+            sequence,
+            force_new_part,
+        );
         true
     }
 
@@ -152,11 +254,14 @@ impl AgentSession {
                 .iter()
                 .any(|message| message.run_id == id && message.role == MessageRole::Assistant)
         {
+            let sequence = self.next_sequence();
             self.push(ChatMessage {
                 role: MessageRole::Assistant,
                 run_id: id,
                 text: String::new(),
                 parts: Vec::new(),
+                sequence,
+                part_sequences: Vec::new(),
             });
         }
         self.retry_fresh_attempt = false;
@@ -173,10 +278,11 @@ impl AgentSession {
 
     pub fn fail(&mut self, id: RunId, error: String) -> bool {
         self.retry_fresh_attempt = false;
+        let sequence = self.next_sequence();
         let Some(message) = self.assistant_message(id) else {
             return false;
         };
-        append_error(message, error.clone());
+        append_error(message, error.clone(), sequence);
         self.finish(id, RunStatus::Failed(error))
     }
 
@@ -189,6 +295,7 @@ impl AgentSession {
         {
             return false;
         }
+        let sequence = self.next_sequence();
         let Some(message) = self
             .messages
             .iter_mut()
@@ -197,7 +304,7 @@ impl AgentSession {
         else {
             return true;
         };
-        append_error(message, error);
+        append_error(message, error, sequence);
         self.retry_fresh_attempt = true;
         true
     }
@@ -384,10 +491,13 @@ impl AgentSession {
             return false;
         };
         run.status = RunStatus::Streaming;
+        self.break_assistant_part = true;
         if self.tool_events.len() == MAX_TOOL_EVENTS {
             self.tool_events.remove(0);
         }
-        self.tool_events.push(ToolEvent::new(run_id, call));
+        let sequence = self.next_sequence();
+        self.tool_events
+            .push(ToolEvent::new(run_id, call, sequence));
         true
     }
 
@@ -439,25 +549,28 @@ impl AgentSession {
     }
 }
 
-fn append_error(message: &mut ChatMessage, error: String) {
+fn append_error(message: &mut ChatMessage, error: String, sequence: u64) {
     if matches!(message.parts.last(), Some(MessagePart::Error(current)) if current == &error) {
         return;
     }
     message.parts.push(MessagePart::Error(error));
+    message.part_sequences.push(sequence);
 }
 
-fn append_part(message: &mut ChatMessage, part: MessagePart) {
-    let appended = match (message.parts.last_mut(), &part) {
-        (Some(MessagePart::Thinking(current)), MessagePart::Thinking(delta))
-        | (Some(MessagePart::Answer(current)), MessagePart::Answer(delta))
-        | (Some(MessagePart::Error(current)), MessagePart::Error(delta)) => {
-            current.push_str(delta);
-            true
-        }
-        _ => false,
-    };
+fn append_part(message: &mut ChatMessage, part: MessagePart, sequence: u64, force_new: bool) {
+    let appended = !force_new
+        && match (message.parts.last_mut(), &part) {
+            (Some(MessagePart::Thinking(current)), MessagePart::Thinking(delta))
+            | (Some(MessagePart::Answer(current)), MessagePart::Answer(delta))
+            | (Some(MessagePart::Error(current)), MessagePart::Error(delta)) => {
+                current.push_str(delta);
+                true
+            }
+            _ => false,
+        };
     if !appended {
         message.parts.push(part);
+        message.part_sequences.push(sequence);
     }
 }
 
