@@ -11,7 +11,7 @@ use super::{
     prompt::AgentPromptView,
     props::AgentViewProps,
     status::{RunStatusPresentation, status_text},
-    transcript::{latest_assistant_metrics, render_latest_assistant},
+    transcript::{conversation_metrics, render_transcript},
 };
 use crate::component::{
     popup::{Popup, content_area},
@@ -39,7 +39,7 @@ impl AgentDialog {
     }
 
     pub fn transcript_metrics(props: &AgentDialogProps<'_>, area: Rect) -> ViewportMetrics {
-        latest_assistant_metrics(props.session, assistant_area(props, area), props.styles)
+        conversation_metrics(props.session, assistant_area(props, area), props.styles)
     }
 }
 
@@ -58,11 +58,12 @@ impl AgentDialogContent<'_> {
         ))
         .style(self.props.styles.muted)
         .render(status, buffer);
-        render_latest_assistant(
+        let _ = render_transcript(
             self.props.session,
             assistant,
             self.props.styles,
-            self.props.navigation.dialog(),
+            self.props.navigation,
+            crate::agent::AgentInputMode::Insert,
             buffer,
         );
         AgentPromptView::render(
@@ -134,10 +135,14 @@ mod tests {
 
     use super::*;
     use crate::{
-        component::agent::{AgentModelNotice, AgentPromptProps, SurfaceNavigation},
+        component::agent::{
+            AgentModelNotice, AgentPanel, AgentPanelProps, AgentPromptProps, PanelNavigation,
+            SurfaceNavigation,
+        },
+        data_object::FocusState,
         theme::Theme,
     };
-    use eggplant_agent::AgentSession;
+    use eggplant_agent::{AgentSession, ToolCall, ToolResult, ToolResultStatus};
 
     fn render(props: &AgentDialogProps<'_>, width: u16, height: u16) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -174,6 +179,82 @@ mod tests {
         assert!(content.contains("Streaming"));
         assert!(content.contains("answer"));
         assert!(content.contains("context ?"));
+    }
+
+    #[test]
+    fn dialog_and_panel_render_the_same_chronological_flow() {
+        let theme = Theme::default();
+        let mut session = AgentSession::default();
+        let first = session.begin("first question".to_string()).unwrap();
+        session.append_delta(first, "before");
+        let call = ToolCall {
+            id: "read-1".to_string(),
+            name: "read".to_string(),
+            arguments: r#"{"path":"main.rs"}"#.to_string(),
+        };
+        session.record_tool_call(first, &call);
+        session.complete_tool_call(
+            first,
+            ToolResult {
+                call_id: "read-1".to_string(),
+                status: ToolResultStatus::Success,
+                content: "file contents".to_string(),
+                truncated: false,
+            },
+        );
+        session.append_delta(first, "after");
+        session.complete(first);
+        let second = session.begin("second question".to_string()).unwrap();
+        session.append_delta(second, "latest");
+        session.complete(second);
+        let prompt = TextInput::default();
+        let props = AgentDialogProps {
+            session: &session,
+            navigation: SurfaceNavigation::default(),
+            prompt: AgentPromptProps::new(&prompt),
+            storage_error: None,
+            model_notice: None,
+            footer: Default::default(),
+            styles: theme.ui(),
+        };
+
+        let dialog = render(&props, 80, 30);
+        let panel_props = AgentPanelProps {
+            shared: AgentViewProps {
+                navigation: SurfaceNavigation::Panel(PanelNavigation::default()),
+                ..props.clone()
+            },
+            mode: crate::agent::AgentInputMode::Insert,
+            focus: FocusState::Unfocused,
+        };
+        let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        terminal
+            .draw(|frame| AgentPanel::render(&panel_props, frame, frame.area()))
+            .unwrap();
+        let panel = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+
+        for content in [dialog, panel] {
+            let first = content.find("first question").unwrap();
+            let before = content.find("before").unwrap();
+            let tool = content.find("read · ok").unwrap();
+            let output = content.find("file contents").unwrap();
+            let after = content.find("after").unwrap();
+            let second = content.find("second question").unwrap();
+            assert!(
+                first < before
+                    && before < tool
+                    && tool < output
+                    && output < after
+                    && after < second
+            );
+            assert!(content.contains("latest"));
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10–M17 are complete; M18.1 provides the provider-neutral chronological Agent timeline and M18.2 is next.
+Current baseline: M10–M18 are complete; both Agent surfaces share one chronological transcript with adjacent tools, ordered content, and compaction markers.
 
 ## Purpose
 
@@ -762,7 +762,7 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 18: Consistent chronological Agent chat
 
-**Status: M18.1 complete; shared transcript rendering pending.** The current dialog shows only the latest assistant message and omits tools, while the panel appends every tool event after all conversation messages. A provider-neutral timeline now orders messages, message parts, tools, failed attempts, and compaction without Ratatui or storage coupling.
+**Status: complete.** Both surfaces consume the provider-neutral timeline and one shared transcript renderer. The dialog no longer shows only the latest assistant message, and the panel no longer appends tools after all conversation messages.
 
 **Goal:** present one continuous chronological flow in both Agent surfaces: user input, thinking, answer content, tool call/result state, retry/attempt diagnostics, compaction/run information, and errors. Dialog and panel differ only in chrome, focus, and navigation policy—not in conversation content or ordering.
 
@@ -778,24 +778,24 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 #### M18.2 — One shared transcript renderer
 
-- [ ] Replace latest-assistant and messages-plus-tools rendering with one `AgentTranscript` component and typed blocks for user, thinking, answer, tool execution, information, and errors. Delete the `render_latest_assistant`/latest-metrics path after both consumers migrate.
-- [ ] Render each tool immediately after its originating assistant content, with call identity/summary plus requested/running/success/error/cancelled result state and bounded output/truncation metadata. Never append a separate all-tools section at the end.
-- [ ] Preserve ordered thinking/answer Markdown, failed-attempt content and diagnostics, raw user text, and meaningful error styling. Keep large tool output and repeated role prefixes bounded and readable.
-- [ ] Represent compaction at its chronological boundary with a concise informational marker, without claiming raw history was deleted or inserting a synthetic provider message.
+- [x] Replace latest-assistant and messages-plus-tools rendering with one `AgentTranscript` component and typed blocks for user, thinking, answer, tool execution, information, and errors. Delete the `render_latest_assistant`/latest-metrics path after both consumers migrate.
+- [x] Render each tool immediately after its originating assistant content, with call identity/summary plus requested/running/success/error/cancelled result state and bounded output/truncation metadata. Never append a separate all-tools section at the end.
+- [x] Preserve ordered thinking/answer Markdown, failed-attempt content and diagnostics, raw user text, and meaningful error styling. Keep large tool output and repeated role prefixes bounded and readable.
+- [x] Represent compaction at its chronological boundary with a concise informational marker, without claiming raw history was deleted or inserting a synthetic provider message.
 
 #### M18.3 — Dialog/panel migration and navigation parity
 
-- [ ] Migrate the panel first, preserving Normal row cursor, Insert bottom-following, prompt/completion behavior, and manual-scroll position during streaming.
-- [ ] Migrate the dialog to the same full transcript and metrics; no latest-assistant-only or tool-free dialog path remains. Preserve PageUp/PageDown, follow-bottom behavior, bounded/centered layout, and prompt cursor geometry.
-- [ ] Use one transcript measurement/render calculation for both surfaces. Their layouts may keep different chrome, but status, prompt, and footer remain a fixed dock below the scrolling flow, as in Pi's `ChatViewport`.
-- [ ] Keep high-priority transient state such as missing model, storage warning, compaction activity, and retry backoff in the shared status dock without hiding persistent flow errors.
+- [x] Migrate the panel first, preserving Normal row cursor, Insert bottom-following, prompt/completion behavior, and manual-scroll position during streaming.
+- [x] Migrate the dialog to the same full transcript and metrics; no latest-assistant-only or tool-free dialog path remains. Preserve PageUp/PageDown, follow-bottom behavior, bounded/centered layout, and prompt cursor geometry.
+- [x] Use one transcript measurement/render calculation for both surfaces. Their layouts may keep different chrome, but status, prompt, and footer remain a fixed dock below the scrolling flow, as in Pi's `ChatViewport`.
+- [x] Keep high-priority transient state such as missing model, storage warning, compaction activity, and retry backoff in the shared status dock without hiding persistent flow errors.
 
 #### M18.4 — Cross-surface proof and documentation
 
-- [ ] For the same scenario and width, assert the same ordered timeline entries in dialog and panel. Cover narrow/short layouts, Unicode/Markdown wrapping, tool output bounds, retries, cancellation, compaction, and restart restoration.
-- [ ] Verify transcript metrics, cursor reveal, page scrolling, bottom-following, prompt/completion placement, and cursor visibility in both surfaces; preserve ordinary editor operation while Agent runs.
-- [ ] Update `docs/agent.md`, `docs/ui-contributions.md`, `docs/layout.md`, and `docs/smoke-test.md` with the single-flow contract and a manual multi-round thinking/tool/error/compaction scenario.
-- [ ] Run the complete workspace tests, Clippy, formatting, and headless M17 scenarios. Provider requests, tool execution, raw history, persistence, cancellation, and editor mutations must remain behaviorally unchanged.
+- [x] For the same scenario and width, assert the same ordered timeline entries in dialog and panel. Cover narrow/short layouts, Unicode/Markdown wrapping, tool output bounds, retries, cancellation, compaction, and restart restoration.
+- [x] Verify transcript metrics, cursor reveal, page scrolling, bottom-following, prompt/completion placement, and cursor visibility in both surfaces; preserve ordinary editor operation while Agent runs.
+- [x] Update `docs/agent.md`, `docs/ui-contributions.md`, `docs/layout.md`, and `docs/smoke-test.md` with the single-flow contract and a manual multi-round thinking/tool/error/compaction scenario.
+- [x] Run the complete workspace tests, Clippy, formatting, and headless M17 scenarios. Provider requests, tool execution, raw history, persistence, cancellation, and editor mutations must remain behaviorally unchanged.
 
 **M18 exit criteria:** both surfaces show the same complete chronological Agent flow with tools adjacent to their calls and thinking/answer/error content in order; no latest-assistant-only dialog or end-appended tool list remains; navigation and restoration are deterministic; and all existing provider/tool/editor tests pass.
 

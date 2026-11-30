@@ -163,7 +163,7 @@ fn render_transcript(
         props.shared.session,
         area,
         props.shared.styles,
-        props.shared.navigation.panel(),
+        props.shared.navigation,
         props.mode,
         frame.buffer_mut(),
     )

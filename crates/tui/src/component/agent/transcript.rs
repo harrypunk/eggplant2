@@ -1,6 +1,6 @@
 use eggplant_agent::{
-    AgentSession, ChatMessage, MessagePart, MessageRole, ToolEvent, ToolExecutionState,
-    ToolResultStatus,
+    AgentSession, AgentTimelineEntry, CompactionSummary, ToolEvent, ToolExecutionState,
+    ToolResultStatus, agent_timeline,
 };
 use ratatui::{
     buffer::Buffer,
@@ -11,14 +11,14 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
-use super::navigation::{PageScrollState, PanelNavigation, ViewportMetrics};
+use super::navigation::{SurfaceNavigation, ViewportMetrics};
 use crate::{agent::AgentInputMode, component::markdown::PreparedMarkdown, theme::UiTheme};
 
 pub(super) fn render_transcript(
     session: &AgentSession,
     area: Rect,
     styles: &UiTheme,
-    navigation: PanelNavigation,
+    navigation: SurfaceNavigation,
     mode: AgentInputMode,
     buffer: &mut Buffer,
 ) -> Option<Position> {
@@ -38,72 +38,98 @@ pub(super) fn render_transcript(
 }
 
 fn transcript_blocks(session: &AgentSession, width: u16, styles: &UiTheme) -> Vec<PreparedBlock> {
-    let messages = message_blocks(session.messages(), width, styles);
-    let tools = session
-        .tool_events()
+    let entries = agent_timeline(session);
+    if entries.is_empty() {
+        return vec![PreparedBlock::plain(
+            vec![Line::styled("No conversation yet", styles.muted)],
+            styles,
+        )];
+    }
+    entries
         .iter()
-        .map(|event| tool_event_line(event, styles))
-        .collect::<Vec<_>>();
-    let tools = spaced_plain_section(tools, styles);
-    messages
-        .into_iter()
-        .chain(tools.into_iter().flatten())
+        .enumerate()
+        .flat_map(|(index, entry)| {
+            let spacer = index
+                .checked_sub(1)
+                .and_then(|previous| previous_entry(&entries, previous))
+                .filter(|previous| needs_spacer(*previous, entry))
+                .map(|_| PreparedBlock::spacer(styles));
+            spacer
+                .into_iter()
+                .chain(entry_blocks(&entries, index, width, styles))
+        })
         .collect()
 }
 
-fn message_blocks(messages: &[ChatMessage], width: u16, styles: &UiTheme) -> Vec<PreparedBlock> {
-    match messages {
-        [] => vec![PreparedBlock::plain(
-            vec![Line::styled("No conversation yet", styles.muted)],
+fn previous_entry<'a>(
+    entries: &[AgentTimelineEntry<'a>],
+    index: usize,
+) -> Option<AgentTimelineEntry<'a>> {
+    entries.get(index).copied()
+}
+
+fn needs_spacer(previous: AgentTimelineEntry<'_>, next: &AgentTimelineEntry<'_>) -> bool {
+    matches!(
+        next,
+        AgentTimelineEntry::User { .. }
+            | AgentTimelineEntry::Tool(_)
+            | AgentTimelineEntry::Compaction(_)
+    ) || matches!(
+        previous,
+        AgentTimelineEntry::User { .. }
+            | AgentTimelineEntry::Tool(_)
+            | AgentTimelineEntry::Compaction(_)
+            | AgentTimelineEntry::Error { .. }
+    )
+}
+
+fn entry_blocks(
+    entries: &[AgentTimelineEntry<'_>],
+    index: usize,
+    width: u16,
+    styles: &UiTheme,
+) -> Vec<PreparedBlock> {
+    let entry = entries[index];
+    let prefix = assistant_prefix(entries, index, styles);
+    match entry {
+        AgentTimelineEntry::User { text, .. } => {
+            vec![PreparedBlock::plain(user_lines(text, styles), styles)]
+        }
+        AgentTimelineEntry::Thinking { text, .. } => {
+            PreparedBlock::thinking(text, width, prefix, styles)
+        }
+        AgentTimelineEntry::Answer { text, .. } => {
+            vec![PreparedBlock::answer(text, width, prefix, styles)]
+        }
+        AgentTimelineEntry::Error { text, .. } => {
+            vec![PreparedBlock::error(text, width, prefix, styles)]
+        }
+        AgentTimelineEntry::Tool(event) => vec![PreparedBlock::plain(
+            tool_event_lines(event, styles),
             styles,
         )],
-        messages => messages
-            .iter()
-            .enumerate()
-            .flat_map(|(index, message)| {
-                (index > 0)
-                    .then(|| PreparedBlock::spacer(styles))
-                    .into_iter()
-                    .chain(PreparedBlock::message(
-                        message,
-                        width,
-                        RolePrefix::for_role(message.role, styles),
-                        styles,
-                    ))
-            })
-            .collect(),
+        AgentTimelineEntry::Compaction(summary) => vec![PreparedBlock::plain(
+            compaction_lines(summary, styles),
+            styles,
+        )],
     }
 }
 
-fn spaced_plain_section(lines: Vec<Line<'static>>, styles: &UiTheme) -> Option<[PreparedBlock; 2]> {
-    if lines.is_empty() {
-        return None;
-    }
-    Some([
-        PreparedBlock::spacer(styles),
-        PreparedBlock::plain(lines, styles),
-    ])
-}
-
-pub(super) fn render_latest_assistant(
-    session: &AgentSession,
-    area: Rect,
+fn assistant_prefix(
+    entries: &[AgentTimelineEntry<'_>],
+    index: usize,
     styles: &UiTheme,
-    scroll: PageScrollState,
-    buffer: &mut Buffer,
-) {
-    if area.is_empty() {
-        return;
-    }
-    let blocks = session
-        .messages()
-        .iter()
-        .rev()
-        .find(|message| message.role == MessageRole::Assistant)
-        .map(|message| PreparedBlock::message(message, area.width, None, styles))
-        .unwrap_or_default();
-    let offset = scroll.offset(block_metrics(&blocks, area));
-    render_blocks(&blocks, area, offset, None, styles, buffer);
+) -> Option<RolePrefix> {
+    let starts_message = index == 0
+        || matches!(entries[index - 1], AgentTimelineEntry::Error { .. })
+        || !matches!(
+            entries[index - 1],
+            AgentTimelineEntry::Thinking { .. } | AgentTimelineEntry::Answer { .. }
+        );
+    starts_message.then_some(RolePrefix {
+        text: "Agent: ",
+        style: styles.action_hint,
+    })
 }
 
 pub(super) fn conversation_metrics(
@@ -112,21 +138,6 @@ pub(super) fn conversation_metrics(
     styles: &UiTheme,
 ) -> ViewportMetrics {
     block_metrics(&transcript_blocks(session, area.width, styles), area)
-}
-
-pub(super) fn latest_assistant_metrics(
-    session: &AgentSession,
-    area: Rect,
-    styles: &UiTheme,
-) -> ViewportMetrics {
-    let blocks = session
-        .messages()
-        .iter()
-        .rev()
-        .find(|message| message.role == MessageRole::Assistant)
-        .map(|message| PreparedBlock::message(message, area.width, None, styles))
-        .unwrap_or_default();
-    block_metrics(&blocks, area)
 }
 
 #[derive(Debug)]
@@ -148,16 +159,6 @@ struct RolePrefix {
 }
 
 impl RolePrefix {
-    fn for_role(role: MessageRole, styles: &UiTheme) -> Option<Self> {
-        match role {
-            MessageRole::User => None,
-            MessageRole::Assistant => Some(Self {
-                text: "Agent: ",
-                style: styles.action_hint,
-            }),
-        }
-    }
-
     fn width(&self) -> u16 {
         UnicodeWidthStr::width(self.text).min(usize::from(u16::MAX)) as u16
     }
@@ -184,41 +185,6 @@ impl RolePrefix {
 }
 
 impl PreparedBlock {
-    fn message(
-        message: &ChatMessage,
-        width: u16,
-        prefix: Option<RolePrefix>,
-        styles: &UiTheme,
-    ) -> Vec<Self> {
-        match message.role {
-            MessageRole::User => vec![Self::plain(user_lines(&message.text, styles), styles)],
-            MessageRole::Assistant if message.parts().is_empty() => {
-                vec![Self::answer(&message.text, width, prefix, styles)]
-            }
-            MessageRole::Assistant => {
-                let mut prefix = prefix;
-                message
-                    .parts()
-                    .iter()
-                    .flat_map(|part| {
-                        let part_prefix = prefix.take();
-                        match part {
-                            MessagePart::Thinking(text) => {
-                                Self::thinking(text, width, part_prefix, styles)
-                            }
-                            MessagePart::Answer(text) => {
-                                vec![Self::answer(text, width, part_prefix, styles)]
-                            }
-                            MessagePart::Error(text) => {
-                                vec![Self::error(text, width, part_prefix, styles)]
-                            }
-                        }
-                    })
-                    .collect()
-            }
-        }
-    }
-
     fn answer(text: &str, width: u16, prefix: Option<RolePrefix>, styles: &UiTheme) -> Self {
         let prefix = prefix.filter(|prefix| width > prefix.width());
         let markdown_width = prefix
@@ -414,27 +380,59 @@ fn plain_message_lines(text: &str, prefix: &str, prefix_style: Style) -> Vec<Lin
         .collect()
 }
 
-fn tool_event_line(event: &ToolEvent, styles: &UiTheme) -> Line<'static> {
-    let summary = match event.state() {
-        ToolExecutionState::Completed(result) => {
-            let status = match result.status {
-                ToolResultStatus::Success => "ok",
-                ToolResultStatus::Error => "error",
-                ToolResultStatus::Rejected => "rejected",
-                ToolResultStatus::Cancelled => "cancelled",
-            };
-            let preview = tool_preview(&result.content);
-            let truncated = if result.truncated {
-                " · truncated"
-            } else {
-                ""
-            };
-            format!("tool {}: {status} · {preview}{truncated}", event.name)
-        }
-        ToolExecutionState::Requested => format!("tool {}: pending", event.name),
-        ToolExecutionState::Running => format!("tool {}: running", event.name),
+fn compaction_lines(summary: &CompactionSummary, styles: &UiTheme) -> Vec<Line<'static>> {
+    let reason = match summary.reason {
+        eggplant_agent::CompactionReason::Threshold => "threshold",
+        eggplant_agent::CompactionReason::Manual => "manual",
     };
-    Line::styled(summary, styles.muted)
+    let header = format!(
+        "Context compacted · {reason} · {} → {} tokens",
+        summary.tokens_before, summary.retained_tokens
+    );
+    let preview = tool_preview(&summary.text);
+    std::iter::once(Line::styled(header, styles.muted))
+        .chain((!preview.is_empty()).then(|| Line::styled(format!("  {preview}"), styles.muted)))
+        .collect()
+}
+
+fn tool_event_lines(event: &ToolEvent, styles: &UiTheme) -> Vec<Line<'static>> {
+    let (status, style, result) = match event.state() {
+        ToolExecutionState::Requested => ("pending", styles.muted, None),
+        ToolExecutionState::Running => ("running", styles.muted, None),
+        ToolExecutionState::Completed(result) => {
+            let (status, style) = match result.status {
+                ToolResultStatus::Success => ("ok", styles.action_hint),
+                ToolResultStatus::Error => ("error", styles.error),
+                ToolResultStatus::Rejected => ("rejected", styles.error),
+                ToolResultStatus::Cancelled => ("cancelled", styles.warning),
+            };
+            (status, style, Some(result))
+        }
+    };
+    let truncated = result
+        .filter(|result| result.truncated)
+        .map(|_| " · truncated")
+        .unwrap_or("");
+    let header = Line::styled(format!("{} · {status}{truncated}", event.name), style);
+    let arguments = tool_preview(&event.arguments);
+    let arguments =
+        (!arguments.is_empty()).then(|| Line::styled(format!("  {arguments}"), styles.muted));
+    let output = result.and_then(|result| {
+        let preview = tool_preview(&result.content);
+        (!preview.is_empty()).then(|| Line::styled(format!("  {preview}"), styles.muted))
+    });
+    std::iter::once(header)
+        .chain(arguments)
+        .chain(output)
+        .collect()
+}
+
+#[cfg(test)]
+fn tool_event_line(event: &ToolEvent, styles: &UiTheme) -> Line<'static> {
+    tool_event_lines(event, styles)
+        .into_iter()
+        .next()
+        .unwrap_or_default()
 }
 
 fn tool_preview(content: &str) -> String {
@@ -480,6 +478,98 @@ mod viewport_tests {
 }
 
 #[cfg(test)]
+mod timeline_tests {
+    use eggplant_agent::{CompactionPlan, CompactionReason, RunId, ToolCall, ToolResult};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use super::*;
+    use crate::theme::Theme;
+
+    fn render(session: &AgentSession) -> String {
+        let theme = Theme::default();
+        let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+        terminal
+            .draw(|frame| {
+                render_transcript(
+                    session,
+                    frame.area(),
+                    theme.ui(),
+                    SurfaceNavigation::default(),
+                    AgentInputMode::Insert,
+                    frame.buffer_mut(),
+                );
+            })
+            .unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect()
+    }
+
+    fn call() -> ToolCall {
+        ToolCall {
+            id: "read-1".to_string(),
+            name: "read".to_string(),
+            arguments: r#"{"path":"main.rs"}"#.to_string(),
+        }
+    }
+
+    #[test]
+    fn tool_call_and_result_render_between_answer_parts() {
+        let mut session = AgentSession::default();
+        let run = session.begin("question".to_string()).unwrap();
+        session.append_delta(run, "before");
+        session.record_tool_call(run, &call());
+        session.complete_tool_call(
+            run,
+            ToolResult {
+                call_id: "read-1".to_string(),
+                status: ToolResultStatus::Success,
+                content: "file contents".to_string(),
+                truncated: false,
+            },
+        );
+        session.append_delta(run, "after");
+        session.complete(run);
+        let content = render(&session);
+        let before = content.find("before").unwrap();
+        let tool = content.find("read · ok").unwrap();
+        let arguments = content.find("main.rs").unwrap();
+        let output = content.find("file contents").unwrap();
+        let after = content.find("after").unwrap();
+
+        assert!(before < tool && tool < arguments && arguments < output && output < after);
+    }
+
+    #[test]
+    fn compaction_marker_appears_before_retained_conversation() {
+        let mut session = AgentSession::default();
+        for prompt in ["first", "second"] {
+            let run = session.begin(prompt.to_string()).unwrap();
+            session.append_delta(run, "answer");
+            session.complete(run);
+        }
+        let plan = CompactionPlan {
+            reason: CompactionReason::Manual,
+            summarized: Vec::new(),
+            retained: Vec::new(),
+            first_kept_run: Some(RunId(2)),
+            latest_run: Some(RunId(2)),
+            tokens_before: 100,
+            retained_tokens: 20,
+        };
+        session.apply_compaction(&plan, "earlier work".to_string());
+        let content = render(&session);
+
+        assert!(content.find("Context compacted").unwrap() < content.find("second").unwrap());
+        assert!(content.contains("earlier work"));
+    }
+}
+
+#[cfg(test)]
 mod error_tests {
     use ratatui::{Terminal, backend::TestBackend};
 
@@ -500,7 +590,7 @@ mod error_tests {
                     &session,
                     frame.area(),
                     theme.ui(),
-                    PanelNavigation::default(),
+                    SurfaceNavigation::default(),
                     AgentInputMode::Normal,
                     frame.buffer_mut(),
                 );

@@ -95,6 +95,8 @@ Failures follow Pi's assistant-error-message model: `AgentSession::fail` appends
 
 ### Transcript navigation
 
+Both surfaces render the same `agent_timeline` projection: user messages, ordered thinking/answer parts, adjacent tool call/result state, failed-attempt diagnostics, and compaction markers. The dialog no longer has a latest-assistant-only view, and the panel no longer appends a separate tool section. Tool arguments/results remain bounded, while live sequence metadata preserves text on both sides of a tool call. Restored legacy records use a deterministic per-run fallback when no cross-type timing exists.
+
 The dialog and panel Insert support PageUp/PageDown without introducing another editing mode. Panel Normal starts its transcript cursor at the bottom, follows streaming while in that state, moves with `j`/`k`, and reveals the cursor during page or line movement. The selected visual row receives cursor-line styling and a focused panel publishes the terminal cursor at that row; Insert keeps only the prompt cursor. Re-entering Normal resets navigation to bottom. A successfully started prompt restores the active transcript to bottom so the new exchange is visible; empty, rejected, or failed-to-begin submissions preserve the current viewport.
 
 `component/agent/navigation.rs` segregates page offsets, panel cursor state, and surface-specific view inputs. `features/agent/navigation.rs` resolves commands and dispatches typed navigation actions, while `features/agent/ui.rs` resolves shared page geometry. Component `transcript_metrics` methods use the same content/layout calculations as rendering, preventing command/render viewport drift. The existing configured `PageScroll` percentage is reused, and no view mutates model state while rendering.

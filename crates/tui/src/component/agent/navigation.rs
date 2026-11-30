@@ -214,6 +214,17 @@ impl Default for SurfaceNavigation {
 }
 
 impl SurfaceNavigation {
+    pub fn viewport(
+        self,
+        metrics: ViewportMetrics,
+        mode: AgentInputMode,
+    ) -> (usize, Option<usize>) {
+        match self {
+            Self::Dialog(scroll) => (scroll.offset(metrics), None),
+            Self::Panel(navigation) => navigation.viewport(metrics, mode),
+        }
+    }
+
     pub fn dialog(self) -> PageScrollState {
         match self {
             Self::Dialog(scroll) => scroll,
