@@ -2,6 +2,9 @@ use std::{path::PathBuf, time::Duration};
 
 use eggplant_agent::CancellationToken;
 
+mod local;
+pub use local::LocalCommandExecutor;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandRequest {
     pub command: String,
