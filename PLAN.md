@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10–M19 are complete; scoped search, dependency inspection, and portable headless scenarios are proven.
+Current baseline: M10–M19 are complete; M20 targets bounded Agent command execution and M21 targets atomic, collapsed paste composition.
 
 ## Purpose
 
@@ -835,6 +835,64 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 **M19 exit criteria:** pure search behavior is separated from narrow candidate/text-source ports; Agent and human adapters can compose the same default-scope core; targeted dependency evidence is searchable with honest bounds; and public headless scripts reproduce ecosystem-specific scenarios without network, credentials, SQLite, or machine-local history.
 
 **Non-goals:** no default include-all dependency scan, arbitrary shell execution, unlimited traversal, universal filesystem/matcher abstractions, or new UI progressive-disclosure controls. The previously suggested transcript expansion work is deferred until this Agent-evidence problem is fixed.
+
+### Milestone 20: Bounded Agent command execution
+
+**Status: proposed check/fix.** A project may require `bun run build` or an equivalent local command to expose actual warnings and verify a fix. The current Agent can only inspect files and repeatedly tells the user it has no terminal tool. File inspection remains necessary, but it is not a substitute for running a bounded verification command.
+
+**Goal:** execute a small local build/test command with explicit exit status, timeout, cancellation, environment, and output limits. Preserve the existing editor and tool safety model; do not add an unrestricted persistent shell.
+
+#### M20.1 — Executor and result contract
+
+- [ ] Define a portable mock-project regression where a package script emits the configuration warnings needed for diagnosis. Prove the current tool registry cannot execute it, then run the same script through the new executor without requiring Bun, npm, network, SQLite, or machine-local history.
+- [ ] Add provider-neutral `CommandRequest`/`CommandResult` values: command, fixed workspace root, optional timeout, exit code/status, cancellation, timeout, truncation, and bounded combined stdout/stderr. Define a consumer-sized `CommandExecutor` port with a production local-process adapter and small fakes for lifecycle tests.
+- [ ] Make execution policy explicit: no caller-selected working directory or interactive stdin, a finite default timeout and maximum, bounded output, and no detached/background process left running. Nonzero exits are honest tool errors with output retained, not false success or hidden failures.
+- [ ] Keep the execution context composition backward-compatible where practical, but supply the active run's `CancellationToken` to the executor. Do not pretend the existing synchronous `ImmediateTool` contract is sufficient for an unbounded process wait.
+
+#### M20.2 — Safe production execution and tool adapter
+
+- [ ] Run process waits off the main update thread and kill the whole process group on cancellation/timeout. Cover spawn failure, early cancellation, late output, descendants, and process reaping without leaking handles or blocking the terminal.
+- [ ] Use a bounded environment policy: preserve only required locale/path/runtime values, never forward provider credentials or session secrets, and do not expose secrets in results or logs.
+- [ ] Register one exclusive shell/bash tool through `ToolRegistry`, with descriptor guidelines for build/test verification and output limits. Exclusive rounds prevent concurrent editor mutations; no keyword allowlist or fabricated command-success classifier is introduced.
+- [ ] Preserve output as data: combined output is bounded and truncation is explicit. Distinct exit, timeout, cancellation, and spawn/IO failures produce actionable results without automatic retry or mutation replay.
+
+#### M20.3 — Lifecycle and project verification
+
+- [ ] Use fake executors for request/result mapping and real `/bin/sh` integration for output, nonzero exit, timeout, cancellation, process-group cleanup, and truncation. Tests must not require Bun or other language runtimes.
+- [ ] Add a public headless scenario that runs a mock package build, captures its warning, then uses the evidence in the next provider round. Cover success, warning/nonzero output, and cancellation without a follow-up mutation.
+- [ ] Run the complete workspace suite, Clippy, formatting, and M17 scenarios. Update `docs/agent-tools.md`, `docs/agent.md`, `docs/agent-debug.md`, and `docs/smoke-test.md`; remove shell execution from deferred-tool lists only after the bounded contract is proven.
+
+**M20 exit criteria:** the Agent can run a bounded local build/test command and use actual output to diagnose a project, with finite execution time, honest exit status, secret-safe environment, bounded output, and proven cancellation/process cleanup.
+
+### Milestone 21: Atomic paste and collapsed large text
+
+**Status: proposed check/fix.** Crossterm `Event::Paste` is currently ignored, and `TextInput::insert_str` inserts one character at a time. Pasted newlines can therefore become key-driven submission, while long pastes cause excessive cursor movement and redraw work. Ctrl-V already has a useful revision-checked `PasteTarget`/clipboard effect, but it is composed only for provider-login forms.
+
+**Goal:** paste once as an atomic text operation, keep large content readable through stable collapsed markers, preserve full text for Agent submission, and reuse the existing Ctrl-V capability without changing provider-login's single-line validation.
+
+#### M21.1 — Atomic terminal paste
+
+- [ ] Add `TextInputEvent::Paste(String)` and route `Event::Paste` through the active input context rather than translating pasted characters into keys. Enable bracketed paste at terminal startup and disable it on every normal/panic cleanup path.
+- [ ] Normalize CRLF/CR and filter unsupported control characters without interpreting Enter, Ctrl, or escape content as commands. Newlines in pasted text must never submit an Agent prompt or activate a menu item.
+- [ ] Replace per-character `insert_str` looping with direct UTF-8-safe range insertion and one `TextInputChange`. Preserve small-paste behavior for provider login, file/theme pickers, and existing edit handlers.
+- [ ] Define capability policy for full `Edit` inputs versus character-only prefix parsers. Only compatible inputs accept paste; no prefix workflow is silently submitted or activated by pasted content.
+
+#### M21.2 — Collapsed paste storage and full submission text
+
+- [ ] Add a small paste registry with stable IDs, complete bounded source text, and markers such as `[paste #1 +12 lines]` or `[paste #1 1200 chars]`, using Pi's >10-line/>1000-character thresholds as the starting policy. Reject oversized content rather than retaining unbounded text.
+- [ ] Separate display value from expanded value. The prompt renders the marker by default, while Agent submission sends the complete source text—not the marker and not a synthetic summary. Provider history and raw user messages preserve that full source.
+- [ ] Treat a collapsed marker as one editing unit for cursor movement/backspace, avoiding character-by-character deletion. Provide a conflict-tested `Ctrl-O` expand/collapse action for the selected/latest paste; expansion changes presentation only and never duplicates submission content.
+- [ ] Keep the existing prompt a single logical input rather than adding a multiline editor framework. Large paste remains bounded, navigable, editable, and safe in narrow layouts.
+
+#### M21.3 — Compose Ctrl-V through the existing paste port
+
+- [ ] Implement `PasteTarget` for Agent prompt state with explicit focus/edit revisions, then compose `capabilities::paste::PasteRequest`/`PasteCompletion` through `GeneralAction::Paste` and the existing `FormActions` capability in both Agent input contexts.
+- [ ] Route terminal paste and Ctrl-V clipboard completion through the same normalization, collapse, and insertion function. Stale focus/edit completions cannot overwrite a newer draft.
+- [ ] Preserve provider-login's `PasteError::Multiline` and endpoint/API-key behavior as a separate single-line policy. Do not weaken it to support Agent multiline paste.
+- [ ] Cover atomic Event::Paste, Ctrl-V fallback, Unicode/CRLF/control content, small and large pastes, marker deletion/expansion, full submission text, stale revisions, and terminal cleanup in both Agent surfaces. Verify no per-character effect loop or accidental submit occurs.
+- [ ] Update `docs/key-input.md`, `docs/feature-authoring.md`, `docs/agent.md`, and `docs/smoke-test.md` with paste behavior, marker semantics, Ctrl-V/Ctrl-O, and the shared capability boundary.
+
+**M21 exit criteria:** pasted text is inserted atomically without accidental submission or slow character-wise work; large content is collapsed into bounded markers with complete expanded submission; Ctrl-V and terminal paste share one revision-checked composition path; and provider-login remains single-line.
 
 ## TBD — much later editions
 
