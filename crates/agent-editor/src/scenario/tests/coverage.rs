@@ -92,13 +92,14 @@ async fn transient_failure_after_partial_text_recovers_without_duplicate_content
     let report = scenario
         .run(
             "recover",
-            Arc::new(ScriptedProvider::new(vec![
+            ScenarioScript::new(vec![
                 Script::failure(
                     vec![AgentEvent::TextDelta("partial".to_string())],
                     AgentError::transport("temporary"),
                 ),
                 final_answer(),
-            ])),
+            ])
+            .provider(),
         )
         .await
         .unwrap();

@@ -36,7 +36,7 @@ pub use runtime::{
     AgentApplyOutcome, AgentRuntime, CompactionOutcome, PreparedCompaction, RunStarted,
     SessionReset, SessionRestored,
 };
-pub use scenario::{AgentScenario, ScenarioError, ScenarioReport};
+pub use scenario::{AgentScenario, ScenarioError, ScenarioReport, ScenarioRound, ScenarioScript};
 pub use storage::{
     Finalization, FinalizationError, LoadedSession, finalized_run, load_session, load_session_page,
     load_session_with_compactions,

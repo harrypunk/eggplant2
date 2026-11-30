@@ -12,6 +12,9 @@ use crate::{
     ToolExecutionResult, ToolExecutor, ToolRegistry, WorkspaceTextReplacement,
 };
 
+mod script;
+pub use script::{ScenarioRound, ScenarioScript};
+
 const MAX_EVENTS: usize = 512;
 const MAX_CHANGES: usize = 128;
 const MAX_WARNINGS: usize = 16;
@@ -74,6 +77,10 @@ impl AgentScenario {
 
     pub fn set_retry_executor(&mut self, retry: Arc<RetryExecutor>) {
         self.runtime.set_retry_executor(retry);
+    }
+
+    pub fn set_tool_registry(&mut self, tools: Arc<ToolRegistry>) {
+        self.tools = tools;
     }
 
     pub fn cancellation_token(&self) -> CancellationToken {

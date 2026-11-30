@@ -1,69 +1,12 @@
 mod coverage;
 
-use std::{
-    collections::VecDeque,
-    future::Future,
-    pin::Pin,
-    sync::{Arc, Mutex},
-};
+use std::{future::Future, pin::Pin, sync::Arc};
 
 use eggplant_agent::{AgentError, AgentEvent, AgentProvider, AgentRequest, RunStatus, ToolCall};
 
 use super::*;
 
-#[derive(Debug)]
-struct Script {
-    events: Vec<AgentEvent>,
-    result: Result<(), AgentError>,
-}
-
-impl Script {
-    fn events(events: Vec<AgentEvent>) -> Self {
-        Self {
-            events,
-            result: Ok(()),
-        }
-    }
-
-    fn failure(events: Vec<AgentEvent>, error: AgentError) -> Self {
-        Self {
-            events,
-            result: Err(error),
-        }
-    }
-}
-
-#[derive(Debug)]
-struct ScriptedProvider {
-    scripts: Mutex<VecDeque<Script>>,
-}
-
-impl ScriptedProvider {
-    fn new(scripts: Vec<Script>) -> Self {
-        Self {
-            scripts: Mutex::new(scripts.into()),
-        }
-    }
-}
-
-impl AgentProvider for ScriptedProvider {
-    fn stream<'a>(
-        &'a self,
-        _request: AgentRequest,
-        mut on_event: Box<dyn FnMut(AgentEvent) + Send + 'a>,
-    ) -> Pin<Box<dyn Future<Output = Result<(), AgentError>> + Send + 'a>> {
-        Box::pin(async move {
-            let script = self
-                .scripts
-                .lock()
-                .unwrap()
-                .pop_front()
-                .expect("scenario exhausted its provider script");
-            script.events.into_iter().for_each(&mut on_event);
-            script.result
-        })
-    }
-}
+type Script = ScenarioRound;
 
 fn tool(name: &str, arguments: serde_json::Value) -> AgentEvent {
     AgentEvent::ToolCalls(vec![ToolCall {
@@ -86,7 +29,7 @@ fn final_answer() -> Script {
 
 async fn run_script(root: PathBuf, scripts: Vec<Script>) -> Result<ScenarioReport, ScenarioError> {
     AgentScenario::new(root)?
-        .run("scripted task", Arc::new(ScriptedProvider::new(scripts)))
+        .run("scripted task", ScenarioScript::new(scripts).provider())
         .await
 }
 
@@ -190,4 +133,46 @@ async fn cancelled_scenario_never_contacts_the_provider() {
 
     assert_eq!(report.run.unwrap().status, RunStatus::Cancelled);
     assert_eq!(contacted.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn public_script_drives_dependency_search_without_network() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(directory.path().join("node_modules/next/dist/docs")).unwrap();
+    std::fs::write(
+        directory
+            .path()
+            .join("node_modules/next/dist/docs/prefetch.md"),
+        "Set partialPrefetching explicitly to avoid a warning",
+    )
+    .unwrap();
+    let mut scenario = AgentScenario::new(directory.path().to_path_buf()).unwrap();
+    scenario.set_tool_registry(Arc::new(ToolRegistry::standard()));
+
+    let report = scenario
+        .run(
+            "debug dependency configuration",
+            ScenarioScript::new(vec![
+                ScenarioRound::tool_call(ToolCall {
+                    id: "grep-1".to_string(),
+                    name: "grep".to_string(),
+                    arguments: serde_json::json!({
+                        "query":"partialPrefetching",
+                        "path":"node_modules/next",
+                        "glob":"**/*.md"
+                    })
+                    .to_string(),
+                }),
+                ScenarioRound::answer("found dependency guidance"),
+            ])
+            .provider(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(report.run.unwrap().status, RunStatus::Complete);
+    let result = report.tool_events[0].result().unwrap();
+    assert_eq!(result.status, eggplant_agent::ToolResultStatus::Success);
+    assert!(result.content.contains("prefetch.md"));
+    assert!(result.content.contains("Set partialPrefetching explicitly"));
 }
