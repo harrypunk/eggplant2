@@ -90,20 +90,28 @@ pub fn resolve(root: &Path, input: &str) -> Result<PathBuf, String> {
 }
 
 pub fn source_text<'a>(path: &Path, context: &'a ToolContext) -> Result<SourceText<'a>, String> {
+    source_text_with_limit(path, context, MAX_FILE_BYTES)
+}
+
+pub fn source_text_with_limit<'a>(
+    path: &Path,
+    context: &'a ToolContext,
+    max_bytes: u64,
+) -> Result<SourceText<'a>, String> {
     context
         .buffers
         .iter()
         .find(|buffer| buffer.path == path)
         .map(|buffer| {
-            (buffer.text.len() as u64 <= MAX_FILE_BYTES)
+            (buffer.text.len() as u64 <= max_bytes)
                 .then_some(SourceText {
                     text: Cow::Borrowed(buffer.text.as_str()),
                     buffer: Some(buffer),
                 })
-                .ok_or_else(|| format!("text file exceeds the {MAX_FILE_BYTES}-byte limit"))
+                .ok_or_else(|| format!("text file exceeds the {max_bytes}-byte limit"))
         })
         .unwrap_or_else(|| {
-            read_text_file_bounded(path, MAX_FILE_BYTES)
+            read_text_file_bounded(path, max_bytes)
                 .map(|text| SourceText {
                     text: Cow::Owned(text),
                     buffer: None,

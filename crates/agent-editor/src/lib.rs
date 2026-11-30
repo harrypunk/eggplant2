@@ -45,6 +45,6 @@ pub use summarize::{ConversationSummarizer, Summary, SummaryError, SummaryReques
 pub use tools::{
     AgentToolRuntime, ImmediateTool, MAX_ARGUMENT_BYTES, MAX_FILE_BYTES, SourceText,
     ToolPreparation, ToolRoundError, bound_result, display_path, error, parse_arguments, resolve,
-    source_text, truncate_result,
+    source_text, source_text_with_limit, truncate_result,
 };
 pub use write::{ExactReplacement, FullFileWrite};
