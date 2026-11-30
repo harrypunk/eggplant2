@@ -96,7 +96,7 @@ impl TextInputRegistry {
         Ok(registry)
     }
 
-    pub fn accepts(&self, context: &Context, event: TextInputEvent) -> bool {
+    pub fn accepts(&self, context: &Context, event: &TextInputEvent) -> bool {
         matches!(
             (self.handlers.get(context), event),
             (Some(TextInputHandler::Insert(_)), TextInputEvent::Insert(_))
@@ -167,7 +167,7 @@ mod tests {
         ]
         .into_iter()
         .for_each(|context| {
-            for event in edit_events {
+            for event in &edit_events {
                 assert!(registry.accepts(&context, event), "{context:?}: {event:?}");
             }
         });
@@ -179,11 +179,11 @@ mod tests {
         ]
         .into_iter()
         .for_each(|context| {
-            assert!(registry.accepts(&context, TextInputEvent::Insert('x')));
-            assert!(!registry.accepts(&context, TextInputEvent::DeleteBackward));
-            assert!(!registry.accepts(&context, TextInputEvent::Cursor(TextCursorMovement::Left)));
+            assert!(registry.accepts(&context, &TextInputEvent::Insert('x')));
+            assert!(!registry.accepts(&context, &TextInputEvent::DeleteBackward));
+            assert!(!registry.accepts(&context, &TextInputEvent::Cursor(TextCursorMovement::Left)));
         });
-        assert!(!registry.accepts(&Context::AgentChatHelp, TextInputEvent::Insert('x')));
+        assert!(!registry.accepts(&Context::AgentChatHelp, &TextInputEvent::Insert('x')));
     }
 
     #[test]

@@ -69,7 +69,14 @@ impl InputResolver for TextInputResolver {
     fn resolve(&self, context: Context, key: KeyChord) -> Option<Message> {
         let event = self.keymap.resolve(key)?;
         self.registry
-            .accepts(&context, event)
+            .accepts(&context, &event)
+            .then_some(Message::TextInput(event))
+    }
+
+    fn resolve_paste(&self, context: Context, text: &str) -> Option<Message> {
+        let event = TextInputEvent::Paste(text.to_string());
+        self.registry
+            .accepts(&context, &event)
             .then_some(Message::TextInput(event))
     }
 }

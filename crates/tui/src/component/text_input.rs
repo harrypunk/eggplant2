@@ -16,9 +16,10 @@ pub enum TextCursorMovement {
 }
 
 /// Semantic text-editing operations, independent of physical key bindings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TextInputEvent {
     Insert(char),
+    Paste(String),
     DeleteBackward,
     DeleteToLineStart,
     Cursor(TextCursorMovement),
@@ -109,6 +110,14 @@ impl TextCursor {
     }
 }
 
+fn normalize_paste(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .filter(|character| *character == '\n' || *character == '\t' || !character.is_control())
+        .collect()
+}
+
 /// Stateful single-line editor owned by a popup feature.
 ///
 /// Value, cursor movement, and text editing are local component concerns. Features
@@ -164,7 +173,8 @@ impl TextInput {
     }
 
     pub fn insert_str(&mut self, text: &str) {
-        text.chars().for_each(|character| self.insert(character));
+        let cursor = self.cursor_byte();
+        self.replace_range(cursor..cursor, text);
     }
 
     pub fn backspace(&mut self) -> bool {
@@ -189,6 +199,10 @@ impl TextInput {
 
     pub fn handle_event(&mut self, event: TextInputEvent) -> TextInputChange {
         match event {
+            TextInputEvent::Paste(text) => {
+                self.insert_str(&normalize_paste(&text));
+                TextInputChange::text_changed()
+            }
             TextInputEvent::Insert(character) => {
                 self.insert(character);
                 TextInputChange::text_changed()
@@ -560,5 +574,16 @@ mod tests {
             .collect::<String>();
         assert!(content.contains("def"));
         assert!(!content.contains("abcdef"));
+    }
+
+    #[test]
+    fn paste_is_atomic_unicode_and_normalized() {
+        let mut input = TextInput::new("a");
+
+        let change = input.handle_event(TextInputEvent::Paste("b\r\nc界".to_string()));
+
+        assert!(change.content_changed());
+        assert_eq!(input.value(), "ab\nc界");
+        assert_eq!(input.cursor_byte(), input.value().len());
     }
 }

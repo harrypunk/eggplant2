@@ -10,6 +10,9 @@ use crate::{
 /// Ordered, feature-agnostic input resolution boundary.
 pub trait InputResolver: std::fmt::Debug + Send + Sync {
     fn resolve(&self, context: Context, key: KeyChord) -> Option<Message>;
+    fn resolve_paste(&self, _context: Context, _text: &str) -> Option<Message> {
+        None
+    }
 }
 
 #[derive(Debug, Default)]
@@ -33,6 +36,12 @@ impl InputResolver for InputResolverChain {
         self.resolvers
             .iter()
             .find_map(|resolver| resolver.resolve(context, key))
+    }
+
+    fn resolve_paste(&self, context: Context, text: &str) -> Option<Message> {
+        self.resolvers
+            .iter()
+            .find_map(|resolver| resolver.resolve_paste(context, text))
     }
 }
 

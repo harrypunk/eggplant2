@@ -88,6 +88,11 @@ impl EventManager {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
                 self.translate_key(key, model).map(TranslatedEvent::Input)
             }
+            Event::Paste(text) => {
+                let context = self.routing.context(model)?;
+                let message = self.input.resolve_paste(context, &text)?;
+                Some(TranslatedEvent::Input(RoutedInput::new(context, message)))
+            }
             Event::FocusLost => Some(TranslatedEvent::System(Message::FocusLost)),
             Event::Resize(width, height) => {
                 Some(TranslatedEvent::System(Message::Resize(width, height)))
@@ -737,6 +742,31 @@ mod tests {
                 Some(Message::GeneralAction(actual)) if actual == action
             ));
         }
+    }
+
+    #[test]
+    fn pasted_newlines_stay_in_the_agent_draft_without_submitting() {
+        let events = event_manager();
+        let messages = MessageManager::default();
+        let directory = tempfile::tempdir().unwrap();
+        let mut model =
+            crate::startup::initial_model(Some(directory.path().to_path_buf())).unwrap();
+        messages.update(&mut model, Message::InvokeCommand(CommandId("agent_open")));
+        let message = events
+            .translate(Event::Paste("first\nsecond".to_string()), &model)
+            .unwrap();
+        assert!(matches!(
+            message,
+            Message::TextInput(TextInputEvent::Paste(ref text)) if text == "first\nsecond"
+        ));
+
+        messages.update_input(
+            &mut model,
+            crate::manager::routed_input::RoutedInput::new(Context::AgentChatDialog, message),
+        );
+
+        assert_eq!(model.agent.prompt(), "first\nsecond");
+        assert!(model.agent.session().messages().is_empty());
     }
 
     #[test]
