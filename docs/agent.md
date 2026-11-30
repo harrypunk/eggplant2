@@ -359,7 +359,7 @@ There are no approval keys, approval modal, pending approval state, or approval-
 
 ## Safety summary
 
-- Read and grep are bounded and workspace-scoped by default.
+- Read and grep are bounded and workspace-scoped by default. Grep also supports explicit ignored dependency directories and opt-in `include_ignored` searches; `.git` internals and outside-workspace content remain excluded.
 - Read/grep/edit/write/create execute automatically without per-call or session approval prompts, following Pi core's lack of built-in prompts.
 - `Exclusive` tools execute alone in a provider round; currently `edit`, `write`, and `create` are exclusive.
 - Writes retain explicit `BufferId`, canonical-path, expected-revision, exact-match, and save validation; creation retains no-overwrite validation. Fresh main-update preparation repeats these checks before execution.

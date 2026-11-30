@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10–M18 are complete; M19 targets interface-driven search composition and portable Agent scenarios.
+Current baseline: M10–M19 are complete; scoped search, dependency inspection, and portable headless scenarios are proven.
 
 ## Purpose
 
@@ -803,34 +803,34 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 19: Agent-oriented search and dependency inspection
 
-**Status: proposed interface-driven check/fix.** A Next.js project can contain configuration flags whose warnings are explained by documentation installed with the framework. Repeated workspace grep calls miss that evidence because dependency directories are ignored, forcing exact-file reads and guesswork. This is a portable behavioral scenario; no database run ID, local checkout, credentials, or machine-specific history is required to understand or reproduce it.
+**Status: complete.** Search scopes, bounded dependency traversal, interface-driven adapters, and portable headless scripts are implemented and tested.
 
 **Goal:** let the Agent find dependency/source evidence through a small explicit search contract without making every workspace search slow, noisy, or less safe. Human explorer, picker, and project-grep ignore behavior remains unchanged.
 
 #### M19.1 — Reproduce and define search scope semantics
 
-- [ ] Turn the behavior into a self-contained fixture: application config references `partialPrefetching`/`agentFeedback`, while minimal mock `node_modules/next` documentation explains those warnings. Prove the current default misses it and the new explicit scope finds it without a real Next.js installation, network, SQLite, or credentials.
-- [ ] Define three distinct scopes: workspace default (current ignore policy), explicit file/directory path (targeted intent, ignored files included), and explicit `include_ignored` workspace search (opt-in broad search). Do not encode these as unrelated imperative flags.
-- [ ] Accept workspace-relative files **and directories** for `path`. An explicit dependency directory such as `node_modules/next` must be searchable even though the default walker ignores it. Keep canonical workspace containment, regular-text-file checks, and symlink/outside rejection.
-- [ ] Add an optional file glob for narrowing large directory searches. `.git` internals remain excluded in every scope, including `include_ignored`; never treat ignored-path access as access outside the workspace.
+- [x] Turn the behavior into a self-contained fixture: application config references `partialPrefetching`/`agentFeedback`, while minimal mock `node_modules/next` documentation explains those warnings. Prove the current default misses it and the new explicit scope finds it without a real Next.js installation, network, SQLite, or credentials.
+- [x] Define three distinct scopes: workspace default (current ignore policy), explicit file/directory path (targeted intent, ignored files included), and explicit `include_ignored` workspace search (opt-in broad search). Do not encode these as unrelated imperative flags.
+- [x] Accept workspace-relative files **and directories** for `path`. An explicit dependency directory such as `node_modules/next` must be searchable even though the default walker ignores it. Keep canonical workspace containment, regular-text-file checks, and symlink/outside rejection.
+- [x] Add an optional file glob for narrowing large directory searches. `.git` internals remain excluded in every scope, including `include_ignored`; never treat ignored-path access as access outside the workspace.
 
 #### M19.2 — Interface-driven search composition
 
-- [ ] Keep `app::search` as the UI-neutral search core: owned `SearchQuery`, `SearchScope`, `SearchLimits`, `SearchReport`, rows, and ignored/skipped/truncation metadata. Reuse the existing compiled regex matcher; do not introduce a matcher trait without a second real implementation.
-- [ ] Define narrow `SearchCandidates` and `SearchTextSource` ports at the I/O boundary. The production workspace adapter owns deterministic traversal, canonical containment, ignore policy, regular-file checks, and scan budgets; an Agent adapter adds open-buffer snapshots through `ToolContext`. Do not create a universal filesystem service or make pure search formatting depend on `ToolResult`, `Model`, or Ratatui.
-- [ ] Map `SearchScope` to traversal policy in one place: workspace default, explicit path, and include-ignored. Agent `GrepTool` becomes a small request/result adapter, while existing human project search can consume the same default-scope core without changing its UX or ignore behavior.
-- [ ] Implement bounded explicit-directory and include-ignored traversal with optional glob narrowing. `.git` internals remain excluded in every scope, and canonical workspace/symlink rules do not change.
-- [ ] Add explicit scan-file/total-byte limits alongside existing per-file, match, context, and output bounds. Reaching any limit marks the report truncated; no-match output distinguishes ignored exclusion, unreadable entries, and truncated scans instead of hiding those outcomes.
-- [ ] Update only the Agent tool descriptor/prompt guidelines with scope rules and dependency examples. Do not add keyword classifiers, provider-specific branches, or automatic dependency scans on every prompt.
+- [x] Keep `app::search` as the UI-neutral search core: owned `SearchQuery`, `SearchScope`, `SearchLimits`, `SearchReport`, rows, and ignored/skipped/truncation metadata. Reuse the existing compiled regex matcher; do not introduce a matcher trait without a second real implementation.
+- [x] Define narrow `SearchCandidates` and `SearchTextSource` ports at the I/O boundary. The production workspace adapter owns deterministic traversal, canonical containment, ignore policy, regular-file checks, and scan budgets; an Agent adapter adds open-buffer snapshots through `ToolContext`. Do not create a universal filesystem service or make pure search formatting depend on `ToolResult`, `Model`, or Ratatui.
+- [x] Map `SearchScope` to traversal policy in one place: workspace default, explicit path, and include-ignored. Agent `GrepTool` becomes a small request/result adapter, while existing human project search can consume the same default-scope core without changing its UX or ignore behavior.
+- [x] Implement bounded explicit-directory and include-ignored traversal with optional glob narrowing. `.git` internals remain excluded in every scope, and canonical workspace/symlink rules do not change.
+- [x] Add explicit scan-file/total-byte limits alongside existing per-file, match, context, and output bounds. Reaching any limit marks the report truncated; no-match output distinguishes ignored exclusion, unreadable entries, and truncated scans instead of hiding those outcomes.
+- [x] Update only the Agent tool descriptor/prompt guidelines with scope rules and dependency examples. Do not add keyword classifiers, provider-specific branches, or automatic dependency scans on every prompt.
 
 #### M19.3 — Headless scenario matrix and regression proof
 
-- [ ] Keep `AgentScenario` as the production-path runner, and extract a small public script API from its current test-local provider helper: ordered provider rounds, tool calls, answers, failures, and retries. Avoid a general fixture framework or another Agent engine.
-- [ ] Allow optional tool-registry injection for focused tool scenarios while retaining `ToolRegistry::standard` by default. Reports continue to expose run status, events, tool results, changes, and warnings without SQLite or terminal inference.
-- [ ] Cover self-contained JavaScript/Next.js, Python package/venv, Rust project/target, and frontend/backend monorepo fixtures. Each proves default ignore behavior, explicit file/directory dependency search, `include_ignored`, glob narrowing, and honest truncation as applicable; no real package installation is required.
-- [ ] Add fake candidate/text-source implementations for pure scope/report tests, plus temporary-directory integration tests for canonical paths, `.git` exclusion, binary skipping, symlink escape, and scan/output bounds.
-- [ ] Verify existing workspace grep, file reads, human project search, chronological tool rendering, and all provider/editor behavior remain unchanged. Run the full workspace suite, Clippy, formatting, and M17 scenarios.
-- [ ] Update `docs/agent-tools.md`, `docs/agent.md`, `docs/agent-debug.md`, and `docs/smoke-test.md` with the port boundaries, scope contract, public script example, and dependency-debugging recipe.
+- [x] Keep `AgentScenario` as the production-path runner, and extract a small public script API from its current test-local provider helper: ordered provider rounds, tool calls, answers, failures, and retries. Avoid a general fixture framework or another Agent engine.
+- [x] Allow optional tool-registry injection for focused tool scenarios while retaining `ToolRegistry::standard` by default. Reports continue to expose run status, events, tool results, changes, and warnings without SQLite or terminal inference.
+- [x] Cover self-contained JavaScript/Next.js, Python package/venv, Rust project/target, and frontend/backend monorepo fixtures. Each proves default ignore behavior, explicit file/directory dependency search, `include_ignored`, glob narrowing, and honest truncation as applicable; no real package installation is required.
+- [x] Add fake candidate/text-source implementations for pure scope/report tests, plus temporary-directory integration tests for canonical paths, `.git` exclusion, binary skipping, symlink escape, and scan/output bounds.
+- [x] Verify existing workspace grep, file reads, human project search, chronological tool rendering, and all provider/editor behavior remain unchanged. Run the full workspace suite, Clippy, formatting, and M17 scenarios.
+- [x] Update `docs/agent-tools.md`, `docs/agent.md`, `docs/agent-debug.md`, and `docs/smoke-test.md` with the port boundaries, scope contract, public script example, and dependency-debugging recipe.
 
 **M19 exit criteria:** pure search behavior is separated from narrow candidate/text-source ports; Agent and human adapters can compose the same default-scope core; targeted dependency evidence is searchable with honest bounds; and public headless scripts reproduce ecosystem-specific scenarios without network, credentials, SQLite, or machine-local history.
 

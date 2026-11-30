@@ -92,19 +92,21 @@ Search current buffer text or workspace files using Eggplant's existing smart-ca
 ### Inputs
 
 - Smart-case regular expression.
-- Scope: current buffer or workspace.
-- Optional path/glob restriction supported by the implementation.
+- Optional workspace-relative file **or directory** path.
+- Optional glob for narrowing searched files.
+- Optional `include_ignored` for a deliberate broad workspace search.
 - Bounded result count and context-line count.
 
 ### Behavior
 
-- Current-buffer search uses an owned text snapshot and the existing search capability.
-- Workspace search reuses project traversal, Git/built-in ignore handling, regular-file checks, and binary/invalid-text rejection.
+- `app::search` owns neutral queries, scopes, limits, rows, and reports. `SearchCandidates` discovers paths and `SearchTextSource` supplies bounded UTF-8 snapshots; the Agent adapter adds open-buffer snapshots through `ToolContext` without coupling the core to `ToolResult` or `Model`.
+- Workspace-default search preserves the human ignore policy. An explicit file/directory path includes ignored files, so `path: node_modules/next` can inspect dependency documentation. `include_ignored` opts into broad ignored-file search; `.git` internals remain excluded in every scope.
+- Optional globs narrow large dependency searches. Canonical workspace containment, symlink rejection, regular-file checks, and invalid-UTF-8 rejection remain mandatory.
 - Search runs in a blocking effect with request identity; terminal input remains responsive.
-- Results contain path, line number, matching text, and bounded context.
-- Result ordering and caps are deterministic; truncation is explicit.
+- Results contain path, line number, matching text, and bounded context. Deterministic scan-file/total-byte limits join the existing per-file, match, and output caps.
+- Empty results distinguish ignored exclusion, skipped files, and truncated scans. File, byte, match, and output truncation are explicit and actionable.
 
-Do not invoke an external `grep`/shell command or create a second regex/ignore implementation. Do not bypass project ignore rules merely because the requester is an agent.
+Do not invoke an external `grep`/shell command or create a second regex/ignore implementation. Do not bypass project ignore rules implicitly: broad ignored access requires an explicit path or `include_ignored`.
 
 ## `edit` (exact replacement)
 
@@ -208,6 +210,7 @@ Limits should produce useful truncation metadata. Do not simply cut a UTF-8 stri
 | File/snapshot input | 1 MiB per file, read with an extra-byte overflow check |
 | `read` range | One-based offset; 1–200 lines per call |
 | `grep` results | Smart-case regex compiled once; 50 matching lines and 0–2 context lines |
+| Grep traversal | 1,000 candidate files and 8 MiB total scanned text per request; explicit truncation metadata |
 | Tool result | 50 KiB per call, with a UTF-8-safe `[truncated]` marker |
 | Run tool activity | No fixed round/call count; natural completion or cancellation |
 | Cumulative provider tool output | 100 KiB per run; another tool round after exhaustion fails explicitly |

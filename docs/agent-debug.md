@@ -142,7 +142,45 @@ The executable installs the application's structured retry executor. A bare `Age
 
 ## Deterministic tests without network or credentials
 
-Inject an `AgentProvider` fake instead of constructing `OpenAiProvider`. The existing scenarios show complete examples of streamed text, tool calls, failures, cancellation, and consecutive edits:
+Inject an `AgentProvider` fake instead of constructing `OpenAiProvider`. `ScenarioScript` exposes the same ordered provider rounds used by the repository tests:
+
+```rust
+use std::sync::Arc;
+use eggplant_agent::{RunStatus, ToolCall};
+use eggplant_agent_editor::{AgentScenario, ScenarioRound, ScenarioScript, ToolRegistry};
+
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
+# let workspace = std::path::PathBuf::from("/tmp/eggplant-agent-debug");
+let mut scenario = AgentScenario::new(workspace)?;
+scenario.set_tool_registry(Arc::new(ToolRegistry::standard())); // Optional; standard is the default.
+let report = scenario
+    .run(
+        "inspect dependency configuration",
+        ScenarioScript::new(vec![
+            ScenarioRound::tool_call(ToolCall {
+                id: "grep-1".to_string(),
+                name: "grep".to_string(),
+                arguments: serde_json::json!({
+                    "query": "partialPrefetching",
+                    "path": "node_modules/next",
+                    "glob": "**/*.md"
+                })
+                .to_string(),
+            }),
+            ScenarioRound::answer("found dependency guidance"),
+        ])
+        .provider(),
+    )
+    .await?;
+assert_eq!(report.run.unwrap().status, RunStatus::Complete);
+# Ok(()) }
+```
+
+`ScenarioRound::events` supports arbitrary ordered deltas, and `ScenarioRound::failure` injects provider failures for retry tests. The script owns no network credentials. The workspace is an ordinary temporary directory, so JavaScript, Python, Rust, or monorepo dependency layouts can be reproduced without installing packages.
+
+Grep scenarios can cover three explicit scopes: workspace-default ignores, an explicit ignored file/directory path, and `include_ignored`. Use `glob` to narrow large dependency searches; `.git` internals remain excluded and scan limits are reported as truncation.
+
+The existing scenarios show complete examples of streamed text, tool calls, failures, cancellation, and consecutive edits:
 
 - [Basic scenario construction and real workspace creation](../crates/agent-editor/src/scenario/tests.rs)
 - [Failure, retry, cancellation, consecutive mutation, and safe-edit coverage](../crates/agent-editor/src/scenario/tests/coverage.rs)
