@@ -46,6 +46,8 @@ Available in full `TextInput` contexts unless a direct workflow binding takes pr
 | Move to line end | `Ctrl-E` |
 | Delete from cursor to line start | `Ctrl-U` |
 | Move one scalar left/right | `Left` / `Right` |
+| Paste from the system clipboard | `Ctrl-V` |
+| Expand/collapse the latest large paste | `Ctrl-O` |
 | Delete previous scalar | `Backspace` |
 
 ### Welcome command menu
@@ -160,6 +162,7 @@ On an expanded directory, `h` folds that directory. On a file or collapsed direc
 | Submit prompt / accept the active file reference | `Enter` |
 | Page the dialog transcript while editing | `PageUp` / `PageDown` |
 | Quick-fill a command / accept the active file reference | `Tab` |
+| Paste text / expand or collapse the latest large paste | `Ctrl-V` / `Ctrl-O` |
 | Dismiss completion, then the dialog, without cancelling the run | `Esc` |
 | Edit prompt / delete previous character | Printable input / `Backspace` |
 | Interrupt the active run | `Ctrl-F7` |
@@ -177,6 +180,8 @@ Agent file references:
 - Bare `@` immediately shows only the current file, already selected, without scanning the project. The first query character starts file search; deleting back to `@` cancels pending search and restores the current-file-only row.
 - After searching, the current buffer is the first matching candidate. Up/Down and Ctrl-N/Ctrl-P navigate, and Tab or Enter inserts the selected literal `@path` without submitting. A pending filter has no stale selectable rows; if no candidate can be accepted, Enter submits the prompt normally.
 - Escape hides the completion without erasing the query; the next Escape follows the normal dialog/panel behavior. Paths with whitespace are inserted as `@"path with spaces"`.
+
+Pasted text is inserted atomically, so newlines never submit. Large pastes (>10 lines or >1000 characters) use a marker such as `[paste #1 +12 lines]`; Ctrl-O expands/collapses the latest marker without changing the source. Backspace deletes a collapsed marker as one unit. Agent submission always expands markers to the complete original text, bounded at 64 KiB. Ctrl-V uses the same normalization/collapse path as terminal bracketed paste and rejects stale clipboard completions.
 
 Agent slash commands:
 

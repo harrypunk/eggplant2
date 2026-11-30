@@ -7,6 +7,7 @@ pub enum PasteError {
     Clipboard(ClipboardError),
     EmptyClipboard,
     Multiline,
+    TooLarge,
 }
 
 impl fmt::Display for PasteError {
@@ -15,6 +16,7 @@ impl fmt::Display for PasteError {
             Self::Clipboard(error) => error.fmt(formatter),
             Self::EmptyClipboard => formatter.write_str("Clipboard is empty"),
             Self::Multiline => formatter.write_str("Pasted text must be single-line"),
+            Self::TooLarge => formatter.write_str("Pasted text exceeds 64 KiB"),
         }
     }
 }
@@ -23,7 +25,7 @@ impl std::error::Error for PasteError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Clipboard(error) => Some(error),
-            Self::EmptyClipboard | Self::Multiline => None,
+            Self::EmptyClipboard | Self::Multiline | Self::TooLarge => None,
         }
     }
 }

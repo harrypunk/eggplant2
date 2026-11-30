@@ -1,7 +1,7 @@
 # Eggplant first-edition plan
 
 Last updated: 2026-11-29
-Current baseline: M10–M20 are complete; bounded command execution and portable verification scenarios are proven. M21 targets atomic, collapsed paste composition.
+Current baseline: M10–M21 are complete; bounded command execution and atomic, collapsed paste composition are proven.
 
 ## Purpose
 
@@ -866,31 +866,31 @@ Implement and review M8.1–M8.7 independently. Update the current keymap table 
 
 ### Milestone 21: Atomic paste and collapsed large text
 
-**Status: proposed check/fix.** Crossterm `Event::Paste` is currently ignored, and `TextInput::insert_str` inserts one character at a time. Pasted newlines can therefore become key-driven submission, while long pastes cause excessive cursor movement and redraw work. Ctrl-V already has a useful revision-checked `PasteTarget`/clipboard effect, but it is composed only for provider-login forms.
+**Status: complete.** Atomic terminal paste, collapsed large-paste markers, expanded Agent submission, and revision-checked Ctrl-V composition are implemented and tested.
 
 **Goal:** paste once as an atomic text operation, keep large content readable through stable collapsed markers, preserve full text for Agent submission, and reuse the existing Ctrl-V capability without changing provider-login's single-line validation.
 
 #### M21.1 — Atomic terminal paste
 
-- [ ] Add `TextInputEvent::Paste(String)` and route `Event::Paste` through the active input context rather than translating pasted characters into keys. Enable bracketed paste at terminal startup and disable it on every normal/panic cleanup path.
-- [ ] Normalize CRLF/CR and filter unsupported control characters without interpreting Enter, Ctrl, or escape content as commands. Newlines in pasted text must never submit an Agent prompt or activate a menu item.
-- [ ] Replace per-character `insert_str` looping with direct UTF-8-safe range insertion and one `TextInputChange`. Preserve small-paste behavior for provider login, file/theme pickers, and existing edit handlers.
-- [ ] Define capability policy for full `Edit` inputs versus character-only prefix parsers. Only compatible inputs accept paste; no prefix workflow is silently submitted or activated by pasted content.
+- [x] Add `TextInputEvent::Paste(String)` and route `Event::Paste` through the active input context rather than translating pasted characters into keys. Enable bracketed paste at terminal startup and disable it on every normal/panic cleanup path.
+- [x] Normalize CRLF/CR and filter unsupported control characters without interpreting Enter, Ctrl, or escape content as commands. Newlines in pasted text must never submit an Agent prompt or activate a menu item.
+- [x] Replace per-character `insert_str` looping with direct UTF-8-safe range insertion and one `TextInputChange`. Preserve small-paste behavior for provider login, file/theme pickers, and existing edit handlers.
+- [x] Define capability policy for full `Edit` inputs versus character-only prefix parsers. Only compatible inputs accept paste; no prefix workflow is silently submitted or activated by pasted content.
 
 #### M21.2 — Collapsed paste storage and full submission text
 
-- [ ] Add a small paste registry with stable IDs, complete bounded source text, and markers such as `[paste #1 +12 lines]` or `[paste #1 1200 chars]`, using Pi's >10-line/>1000-character thresholds as the starting policy. Reject oversized content rather than retaining unbounded text.
-- [ ] Separate display value from expanded value. The prompt renders the marker by default, while Agent submission sends the complete source text—not the marker and not a synthetic summary. Provider history and raw user messages preserve that full source.
-- [ ] Treat a collapsed marker as one editing unit for cursor movement/backspace, avoiding character-by-character deletion. Provide a conflict-tested `Ctrl-O` expand/collapse action for the selected/latest paste; expansion changes presentation only and never duplicates submission content.
-- [ ] Keep the existing prompt a single logical input rather than adding a multiline editor framework. Large paste remains bounded, navigable, editable, and safe in narrow layouts.
+- [x] Add a small paste registry with stable IDs, complete bounded source text, and markers such as `[paste #1 +12 lines]` or `[paste #1 1200 chars]`, using Pi's >10-line/>1000-character thresholds as the starting policy. Reject oversized content rather than retaining unbounded text.
+- [x] Separate display value from expanded value. The prompt renders the marker by default, while Agent submission sends the complete source text—not the marker and not a synthetic summary. Provider history and raw user messages preserve that full source.
+- [x] Treat a collapsed marker as one editing unit for cursor movement/backspace, avoiding character-by-character deletion. Provide a conflict-tested `Ctrl-O` expand/collapse action for the selected/latest paste; expansion changes presentation only and never duplicates submission content.
+- [x] Keep the existing prompt a single logical input rather than adding a multiline editor framework. Large paste remains bounded, navigable, editable, and safe in narrow layouts.
 
 #### M21.3 — Compose Ctrl-V through the existing paste port
 
-- [ ] Implement `PasteTarget` for Agent prompt state with explicit focus/edit revisions, then compose `capabilities::paste::PasteRequest`/`PasteCompletion` through `GeneralAction::Paste` and the existing `FormActions` capability in both Agent input contexts.
-- [ ] Route terminal paste and Ctrl-V clipboard completion through the same normalization, collapse, and insertion function. Stale focus/edit completions cannot overwrite a newer draft.
-- [ ] Preserve provider-login's `PasteError::Multiline` and endpoint/API-key behavior as a separate single-line policy. Do not weaken it to support Agent multiline paste.
-- [ ] Cover atomic Event::Paste, Ctrl-V fallback, Unicode/CRLF/control content, small and large pastes, marker deletion/expansion, full submission text, stale revisions, and terminal cleanup in both Agent surfaces. Verify no per-character effect loop or accidental submit occurs.
-- [ ] Update `docs/key-input.md`, `docs/feature-authoring.md`, `docs/agent.md`, and `docs/smoke-test.md` with paste behavior, marker semantics, Ctrl-V/Ctrl-O, and the shared capability boundary.
+- [x] Implement `PasteTarget` for Agent prompt state with explicit focus/edit revisions, then compose `capabilities::paste::PasteRequest`/`PasteCompletion` through `GeneralAction::Paste` and the existing `FormActions` capability in both Agent input contexts.
+- [x] Route terminal paste and Ctrl-V clipboard completion through the same normalization, collapse, and insertion function. Stale focus/edit completions cannot overwrite a newer draft.
+- [x] Preserve provider-login's `PasteError::Multiline` and endpoint/API-key behavior as a separate single-line policy. Do not weaken it to support Agent multiline paste.
+- [x] Cover atomic Event::Paste, Ctrl-V fallback, Unicode/CRLF/control content, small and large pastes, marker deletion/expansion, full submission text, stale revisions, and terminal cleanup in both Agent surfaces. Verify no per-character effect loop or accidental submit occurs.
+- [x] Update `docs/key-input.md`, `docs/feature-authoring.md`, `docs/agent.md`, and `docs/smoke-test.md` with paste behavior, marker semantics, Ctrl-V/Ctrl-O, and the shared capability boundary.
 
 **M21 exit criteria:** pasted text is inserted atomically without accidental submission or slow character-wise work; large content is collapsed into bounded markers with complete expanded submission; Ctrl-V and terminal paste share one revision-checked composition path; and provider-login remains single-line.
 

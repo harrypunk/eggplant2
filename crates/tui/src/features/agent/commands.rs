@@ -162,7 +162,8 @@ pub fn handle_general_action(model: &mut Model, action: GeneralAction) -> Option
                 }
             }
         }
-        GeneralAction::FocusNext | GeneralAction::Paste => None,
+        GeneralAction::FocusNext => None,
+        GeneralAction::Paste => super::paste::paste(model),
     }
 }
 

@@ -8,6 +8,7 @@ mod create;
 mod dialog;
 mod navigation;
 mod panel;
+mod paste;
 mod presentation;
 mod prompt;
 mod prompt_command;
@@ -67,6 +68,7 @@ pub const KEYMAPS: &[ContextKeymap] = &[
         .with_capabilities(&[
             KeymapCapability::ListNavigation,
             KeymapCapability::ModalActions,
+            KeymapCapability::FormActions,
         ]),
     ContextKeymap::new("agent_chat", Context::AgentChat)
         .with_commands(&[
@@ -92,6 +94,7 @@ pub const KEYMAPS: &[ContextKeymap] = &[
         .with_capabilities(&[
             KeymapCapability::ListNavigation,
             KeymapCapability::ModalActions,
+            KeymapCapability::FormActions,
         ]),
     ContextKeymap::new("agent_thinking_selector", Context::AgentThinkingSelector)
         .with_capabilities(&[

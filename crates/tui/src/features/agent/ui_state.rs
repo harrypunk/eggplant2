@@ -1,7 +1,11 @@
 use eggplant_agent::RunId;
 
 use crate::{
-    capabilities::page_scroll::{PageScroll, ScrollDirection},
+    capabilities::{
+        clipboard::ClipboardError,
+        page_scroll::{PageScroll, ScrollDirection},
+        paste::{PasteError, PasteTarget},
+    },
     component::{
         agent::{SurfaceNavigation, ViewportMetrics},
         text_input::{TextInput, TextInputEvent},
@@ -51,6 +55,7 @@ pub(crate) enum AgentUiAction {
 #[derive(Debug, Default)]
 pub(crate) struct AgentUiState {
     prompt: AgentPrompt,
+    paste_revision: u64,
     dialog: DialogPresentationState,
     panel: PanelPresentationState,
     thinking_selector: ThinkingSelectorState,
@@ -58,20 +63,65 @@ pub(crate) struct AgentUiState {
     context: Option<EditorContext>,
 }
 
+impl PasteTarget for AgentUiState {
+    type Revision = u64;
+    type Error = PasteError;
+
+    fn begin_paste(&mut self) -> Option<Self::Revision> {
+        Some(self.paste_revision)
+    }
+
+    fn complete_paste(
+        &mut self,
+        revision: Self::Revision,
+        result: Result<String, ClipboardError>,
+    ) -> Option<Result<(), Self::Error>> {
+        if revision != self.paste_revision {
+            return None;
+        }
+        let text = match result {
+            Ok(text) => text,
+            Err(error) => return Some(Err(PasteError::from(error))),
+        };
+        if text.is_empty() {
+            return Some(Err(PasteError::EmptyClipboard));
+        }
+        let change = self.prompt.paste(text);
+        if change.rejected() {
+            return Some(Err(PasteError::TooLarge));
+        }
+        self.invalidate_paste();
+        Some(Ok(()))
+    }
+}
+
 impl AgentUiState {
+    fn invalidate_paste(&mut self) {
+        self.paste_revision = self.paste_revision.wrapping_add(1);
+    }
+
     pub fn reduce(&mut self, action: AgentUiAction) {
         match action {
             AgentUiAction::OpenDialog { context } => {
+                self.invalidate_paste();
                 self.context = context;
                 self.dialog.reduce(DialogAction::Open);
             }
             AgentUiAction::PreparePanel => {
+                self.invalidate_paste();
                 self.context = None;
                 self.panel.reduce(PanelAction::Prepare);
             }
-            AgentUiAction::Dialog(action) => self.dialog.reduce(action),
-            AgentUiAction::Panel(action) => self.panel.reduce(action),
+            AgentUiAction::Dialog(action) => {
+                self.invalidate_paste();
+                self.dialog.reduce(action);
+            }
+            AgentUiAction::Panel(action) => {
+                self.invalidate_paste();
+                self.panel.reduce(action);
+            }
             AgentUiAction::RunStarted { surface, run_id } => {
+                self.invalidate_paste();
                 self.prompt.complete_submission();
                 match surface {
                     AgentSurface::Dialog => self.dialog.reduce(DialogAction::RunStarted(run_id)),
@@ -79,6 +129,7 @@ impl AgentUiState {
                 }
             }
             AgentUiAction::SessionChanged => {
+                self.invalidate_paste();
                 self.prompt.complete_submission();
                 self.dialog.reduce(DialogAction::SessionChanged);
                 self.panel.reduce(PanelAction::SessionChanged);
@@ -115,6 +166,7 @@ impl AgentUiState {
     }
 
     pub fn set_prompt(&mut self, value: impl Into<String>) {
+        self.invalidate_paste();
         self.prompt.set_value(value);
     }
 
@@ -123,7 +175,11 @@ impl AgentUiState {
     }
 
     pub fn quick_fill_prompt_command(&mut self, movement: PromptCommandMovement) -> bool {
-        self.prompt.quick_fill(movement)
+        let accepted = self.prompt.quick_fill(movement);
+        if accepted {
+            self.invalidate_paste();
+        }
+        accepted
     }
 
     pub fn file_references(&self) -> Option<references::FileReferenceView<'_>> {
@@ -155,7 +211,11 @@ impl AgentUiState {
     }
 
     pub fn accept_file_reference(&mut self) -> bool {
-        self.prompt.accept_reference()
+        let accepted = self.prompt.accept_reference();
+        if accepted {
+            self.invalidate_paste();
+        }
+        accepted
     }
 
     pub(crate) fn complete_file_reference_scan(
@@ -222,14 +282,17 @@ impl AgentUiState {
     }
 
     pub fn handle_input_event(&mut self, event: TextInputEvent) {
+        self.invalidate_paste();
         self.prompt.edit(event);
     }
 
     pub fn backspace(&mut self) {
+        self.invalidate_paste();
         self.prompt.backspace();
     }
 
     pub fn complete_prompt_command(&mut self) {
+        self.invalidate_paste();
         self.prompt.complete_submission();
     }
 }

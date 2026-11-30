@@ -102,6 +102,10 @@ impl AgentPrompt {
         }
     }
 
+    pub fn paste(&mut self, text: String) -> crate::component::text_input::TextInputChange {
+        self.input.handle_event(TextInputEvent::Paste(text))
+    }
+
     pub fn backspace(&mut self) {
         if self.input.backspace() {
             self.commands.clear();
